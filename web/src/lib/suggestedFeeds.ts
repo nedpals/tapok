@@ -19,6 +19,7 @@ export {
 export type SuggestedFeed = DirectoryFeedEntry;
 
 const DIRECTORY_CACHE_STORAGE_KEY = 'tapok:directory-cache:v1';
+const memoryDirectoryCache = new Map<string, DirectoryManifestV1>();
 
 export function getSuggestedFeeds(): DirectoryFeedEntry[] {
   return buildBuiltInDirectoryFeeds(getDemoOrigin());
@@ -28,30 +29,15 @@ export function getBuiltInDirectoryManifest(): DirectoryManifestV1 {
   return buildBuiltInDirectoryManifest(getDemoOrigin());
 }
 
-function readCachedDirectoryManifest(): DirectoryManifestV1 | null {
-  if (typeof window === 'undefined') return null;
-  try {
-    const raw = window.localStorage.getItem(DIRECTORY_CACHE_STORAGE_KEY);
-    if (!raw) return null;
-    return parseDirectoryManifest(JSON.parse(raw));
-  } catch {
-    return null;
-  }
+function canUseLocalStorage(): boolean {
+  return (
+    typeof window !== 'undefined' && typeof window.localStorage !== 'undefined'
+  );
 }
 
-function writeCachedDirectoryManifest(manifest: DirectoryManifestV1): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(
-      DIRECTORY_CACHE_STORAGE_KEY,
-      JSON.stringify(manifest),
-    );
-  } catch {
-    // Ignore storage errors (private mode, quota exceeded, etc.).
-  }
-}
-
-function resolveConfiguredDirectoryUrl(directoryUrl?: string | null): string | null {
+function resolveConfiguredDirectoryUrl(
+  directoryUrl?: string | null,
+): string | null {
   const candidate =
     directoryUrl !== undefined
       ? directoryUrl
@@ -59,6 +45,46 @@ function resolveConfiguredDirectoryUrl(directoryUrl?: string | null): string | n
   if (!candidate) return null;
   const trimmed = candidate.trim();
   return isSafeHttpUrl(trimmed) ? trimmed : null;
+}
+
+export function hasConfiguredDirectoryUrl(
+  directoryUrl?: string | null,
+): boolean {
+  return resolveConfiguredDirectoryUrl(directoryUrl) !== null;
+}
+
+export function readCachedDirectoryManifest(
+  directoryUrl?: string | null,
+): DirectoryManifestV1 | null {
+  if (canUseLocalStorage()) {
+    try {
+      const raw = window.localStorage.getItem(DIRECTORY_CACHE_STORAGE_KEY);
+      if (!raw) return null;
+      return parseDirectoryManifest(JSON.parse(raw));
+    } catch {
+      // Fall through to in-memory cache if localStorage is blocked (e.g. private mode).
+    }
+  }
+  const resolvedUrl = resolveConfiguredDirectoryUrl(directoryUrl);
+  return resolvedUrl ? (memoryDirectoryCache.get(resolvedUrl) ?? null) : null;
+}
+
+function writeCachedDirectoryManifest(
+  manifest: DirectoryManifestV1,
+  resolvedUrl: string,
+): void {
+  if (canUseLocalStorage()) {
+    try {
+      window.localStorage.setItem(
+        DIRECTORY_CACHE_STORAGE_KEY,
+        JSON.stringify(manifest),
+      );
+      return;
+    } catch {
+      // Fall through to in-memory cache if storage fails (private mode, quota exceeded).
+    }
+  }
+  memoryDirectoryCache.set(resolvedUrl, manifest);
 }
 
 export async function fetchCommunityDirectory(
@@ -85,9 +111,13 @@ export async function fetchCommunityDirectory(
     if (!parsed) {
       throw new Error('Directory manifest failed validation.');
     }
-    writeCachedDirectoryManifest(parsed);
+    writeCachedDirectoryManifest(parsed, resolvedUrl);
     return parsed;
-  } catch {
-    return readCachedDirectoryManifest() ?? getBuiltInDirectoryManifest();
+  } catch (error) {
+    const cached = readCachedDirectoryManifest(resolvedUrl);
+    if (cached) {
+      return cached;
+    }
+    throw error;
   }
 }

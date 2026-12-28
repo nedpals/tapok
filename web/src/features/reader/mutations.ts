@@ -7,10 +7,12 @@ import {
 } from '@tanstack/react-query';
 import type {
   DirectoryFeedEntry,
+  DirectoryManifestV1,
   InspectResponse,
   ParsedAtomFeed,
   ResolvedEventPayload,
 } from '@shared/contracts';
+import { isDemoEventRecord, isDemoFeedRecord } from '@shared/demo';
 import type { ReaderEngine } from './store';
 import type {
   FeedProvenance,
@@ -21,6 +23,7 @@ import type {
 import { useReader } from './ReaderProvider';
 import {
   collectFollowedFeedUrls,
+  findDirectoryEntryForFeed,
   readerKeys,
   readerMutationKeys,
   seedEventPreviewCache,
@@ -61,6 +64,38 @@ export interface FollowStarterPackResult {
   addedCount: number;
   skippedCount: number;
   failedCount: number;
+}
+
+export interface ClearDemoDataResult {
+  removedEvents: number;
+  removedFeeds: number;
+}
+
+export async function clearDemoDataFromEngine(
+  engine: Pick<ReaderEngine, 'getSnapshot' | 'unsubscribeFeed' | 'removeEvent'>,
+  directoryFeeds?:
+    | readonly DirectoryFeedEntry[]
+    | ReadonlyMap<string, DirectoryFeedEntry>,
+): Promise<ClearDemoDataResult> {
+  const snapshot = engine.getSnapshot();
+  const demoFeeds = snapshot.feeds.filter((feed) =>
+    isDemoFeedRecord(feed, findDirectoryEntryForFeed(feed, directoryFeeds)),
+  );
+  const demoEvents = snapshot.events.filter((event) =>
+    isDemoEventRecord(event),
+  );
+
+  for (const feed of demoFeeds) {
+    await engine.unsubscribeFeed(feed.feedId);
+  }
+  for (const event of demoEvents) {
+    await engine.removeEvent(event.id);
+  }
+
+  return {
+    removedEvents: demoEvents.length,
+    removedFeeds: demoFeeds.length,
+  };
 }
 
 const inFlightRefreshAllByEngine = new WeakMap<
@@ -378,6 +413,24 @@ export function useImportOpmlMutation() {
   >({
     mutationKey: readerMutationKeys.importOpml,
     mutationFn: (xml) => engine.importOpml(xml),
+    onSuccess: () => {
+      syncSnapshotCache(queryClient, engine);
+    },
+  });
+}
+
+export function useClearDemoDataMutation() {
+  const { engine } = useReader();
+  const queryClient = useQueryClient();
+
+  return useMutation<ClearDemoDataResult, Error, void>({
+    mutationKey: readerMutationKeys.clearDemoData,
+    mutationFn: async () => {
+      const manifest = queryClient.getQueryData<DirectoryManifestV1>(
+        readerKeys.directory(),
+      );
+      return clearDemoDataFromEngine(engine, manifest?.feeds);
+    },
     onSuccess: () => {
       syncSnapshotCache(queryClient, engine);
     },

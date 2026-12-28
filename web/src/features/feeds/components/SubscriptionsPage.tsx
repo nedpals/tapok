@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import type { ParsedAtomFeed } from '@shared/contracts';
+import { isDemoFeedRecord } from '@shared/demo';
 import {
   Compass,
   Download,
@@ -13,7 +14,9 @@ import {
 import { formatDisplayDomain } from '@/features/events';
 import { AddLinkSheet } from '@/features/import';
 import {
+  DemoDataNotice,
   collectFollowedFeedUrls,
+  findDirectoryEntryForFeed,
   useCommunityDirectoryQuery,
   useFollowSuggestedFeedMutation,
   useIsRefreshingAll,
@@ -26,7 +29,10 @@ import {
 } from '@/features/reader';
 import type { SubscribedFeedRecord } from '@/features/reader/types';
 import { formatRelativeTime, isSafeHttpUrl } from '@/lib/format';
-import type { DirectoryFeedEntry } from '@/lib/suggestedFeeds';
+import {
+  hasConfiguredDirectoryUrl,
+  type DirectoryFeedEntry,
+} from '@/lib/suggestedFeeds';
 import {
   Badge,
   Button,
@@ -63,6 +69,25 @@ export function SubscriptionsPage({ onNavigateBack }: SubscriptionsPageProps) {
 
   const feeds = snapshot.feeds;
   const directoryFeeds = directoryQuery.data?.feeds ?? [];
+
+  const directoryByFeedUrl = useMemo(() => {
+    const map = new Map<string, DirectoryFeedEntry>();
+    for (const entry of directoryFeeds) {
+      map.set(entry.feedUrl, entry);
+    }
+    return map;
+  }, [directoryFeeds]);
+
+  const demoFeedIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const feed of feeds) {
+      const dirEntry = findDirectoryEntryForFeed(feed, directoryByFeedUrl);
+      if (isDemoFeedRecord(feed, dirEntry)) {
+        ids.add(feed.feedId);
+      }
+    }
+    return ids;
+  }, [feeds, directoryByFeedUrl]);
 
   const followedFeedUrls = useMemo(
     () => collectFollowedFeedUrls(feeds),
@@ -190,6 +215,11 @@ export function SubscriptionsPage({ onNavigateBack }: SubscriptionsPageProps) {
     }
   };
 
+  const showDemoNotice =
+    demoFeedIds.size > 0 &&
+    (hasConfiguredDirectoryUrl() ||
+      feeds.some((feed) => !demoFeedIds.has(feed.feedId)));
+
   const pendingFollowUrl = followSuggestedMutation.isPending
     ? (followSuggestedMutation.variables?.feedUrl ?? null)
     : null;
@@ -303,6 +333,12 @@ export function SubscriptionsPage({ onNavigateBack }: SubscriptionsPageProps) {
         </div>
       </div>
 
+      {showDemoNotice ? (
+        <div className="px-4 pb-3 md:px-6">
+          <DemoDataNotice kind="feeds" />
+        </div>
+      ) : null}
+
       {feeds.length === 0 ? (
         <StateCard
           surface="card"
@@ -338,6 +374,7 @@ export function SubscriptionsPage({ onNavigateBack }: SubscriptionsPageProps) {
               : null;
             const isRefreshing = refreshingFeedIds.has(feed.feedId);
             const resolvedCount = countsByFeedId.get(feed.feedId) ?? 0;
+            const isDemoFeed = demoFeedIds.has(feed.feedId);
 
             return (
               <li key={feed.feedId} className="tapok-card space-y-3.5 p-4">
@@ -346,6 +383,7 @@ export function SubscriptionsPage({ onNavigateBack }: SubscriptionsPageProps) {
                     <span className="text-base font-bold text-ink">
                       {feed.title}
                     </span>
+                    {isDemoFeed ? <Badge tone="mango">Demo</Badge> : null}
                     <Badge
                       tone={feed.role === 'publisher' ? 'accent' : 'neutral'}
                     >
@@ -438,6 +476,15 @@ export function SubscriptionsPage({ onNavigateBack }: SubscriptionsPageProps) {
         followedFeedUrls={followedFeedUrls}
         pendingFeedUrl={pendingFollowUrl}
         loading={directoryQuery.isPending}
+        error={
+          directoryQuery.isError && directoryFeeds.length === 0
+            ? directoryQuery.error instanceof Error
+              ? directoryQuery.error.message
+              : 'Check your connection and try again.'
+            : null
+        }
+        onRetry={() => void directoryQuery.refetch()}
+        retrying={directoryQuery.isFetching}
         onFollow={(entry) => void handleFollowSuggested(entry)}
       />
 

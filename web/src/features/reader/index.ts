@@ -32,6 +32,7 @@ export {
   readerKeys,
   readerMutationKeys,
   readerSnapshotQueryOptions,
+  resolveDirectoryPlaceholderData,
   seedEventPreviewCache,
   useCommunityDirectoryQuery,
   useDiscoverQuery,
@@ -40,8 +41,11 @@ export {
   writeCachedDiscoverResponse,
   type CachedEventPreview,
 } from './queries';
+export { DemoDataNotice, type DemoDataNoticeProps } from './DemoDataNotice';
 export {
+  clearDemoDataFromEngine,
   useAcknowledgeChangesMutation,
+  useClearDemoDataMutation,
   useFollowStarterPackMutation,
   useFollowSuggestedFeedMutation,
   useImportBackupMutation,
@@ -59,6 +63,7 @@ export {
   useSubscribeFeedMutation,
   useUnsubscribeFeedMutation,
   useUpdateSettingsMutation,
+  type ClearDemoDataResult,
   type FollowStarterPackResult,
   type FollowSuggestedFeedVariables,
   type ImportBackupVariables,

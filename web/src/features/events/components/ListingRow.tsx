@@ -30,7 +30,6 @@ export interface EventListingRowProps extends ListingRowBaseProps {
   /** Rendered at the right edge of the footer (e.g. Save/Saved). Defaults to a chevron for agenda rows. */
   footerAction?: ReactNode;
   /** Optional secondary line under the location summary (e.g. "Also in ..."). */
-  secondaryMeta?: ReactNode;
 }
 
 export interface FeedEntryListingRowProps extends ListingRowBaseProps {
@@ -116,7 +115,6 @@ function EventListingRow({
   isDemo = false,
   showSourceHost = true,
   footerAction,
-  secondaryMeta,
   index,
 }: EventListingRowProps) {
   const {
@@ -228,12 +226,6 @@ function EventListingRow({
           )}
           <span className="truncate">{locationDisplay.summary}</span>
         </div>
-
-        {secondaryMeta ? (
-          <div className="truncate text-xs leading-4 text-ink-subtle">
-            {secondaryMeta}
-          </div>
-        ) : null}
       </div>
 
       <div className="shrink-0">

@@ -21,7 +21,7 @@ export interface DeriveFollowingViewInput {
   feedCount: number;
   activeGroupCount: number;
   pastCount: number;
-  totalUniqueEvents: number;
+  totalListings: number;
   hasAnyFilter: boolean;
   hasWarningsOrErrors: boolean;
 }
@@ -46,12 +46,12 @@ export function deriveFollowingViewState(
       upcomingFilteredEmpty:
         input.activeGroupCount === 0 &&
         input.pastCount > 0 &&
-        input.totalUniqueEvents > 0 &&
+        input.totalListings > 0 &&
         input.hasAnyFilter,
     };
   }
 
-  if (input.totalUniqueEvents > 0 && input.hasAnyFilter) {
+  if (input.totalListings > 0 && input.hasAnyFilter) {
     return { kind: 'filtered_empty' };
   }
 

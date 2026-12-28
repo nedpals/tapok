@@ -52,13 +52,6 @@ export interface FakeRetrievalAdapter extends RetrievalPort {
   };
 }
 
-function getRolePriority(role: DirectoryFeedRole): number {
-  if (role === 'publisher') return 0;
-  if (role === 'directory') return 1;
-  if (role === 'converter') return 2;
-  return 3;
-}
-
 function toDirectoryFeedRole(role: ParsedAtomFeed['inferredRole']): DirectoryFeedRole {
   if (role === 'publisher') return 'publisher';
   if (role === 'directory') return 'directory';
@@ -99,7 +92,7 @@ function deriveDiscoverResponse(
   }
 
   const feeds: DiscoverFeedStatus[] = [];
-  const candidatesByEventId = new Map<string, DiscoverEventItem[]>();
+  const events: DiscoverEventItem[] = [];
 
   for (const source of feedSources) {
     const { feed, hydratedEntries } = source;
@@ -136,8 +129,9 @@ function deriveDiscoverResponse(
       if (!resolvedEventId) continue;
 
       resolvedCount += 1;
-      const item: DiscoverEventItem = {
+      events.push({
         eventId: resolvedEventId,
+        entryId: atomEntry.id ?? undefined,
         resolved: structuredClone(resolved),
         feedId,
         feedUrl: feed.feedUrl,
@@ -146,14 +140,7 @@ function deriveDiscoverResponse(
         isSample,
         alsoInFeedTitles: [],
         entryUpdated: atomEntry.updated ?? feed.updated ?? nowIso
-      };
-
-      const existing = candidatesByEventId.get(resolvedEventId);
-      if (existing) {
-        existing.push(item);
-      } else {
-        candidatesByEventId.set(resolvedEventId, [item]);
-      }
+      });
     }
 
     feeds.push({
@@ -164,26 +151,6 @@ function deriveDiscoverResponse(
       isSample,
       outcome: 'ok',
       eventCount: resolvedCount
-    });
-  }
-
-  const events: DiscoverEventItem[] = [];
-  for (const [, candidates] of candidatesByEventId.entries()) {
-    candidates.sort((a, b) => {
-      const roleDiff = getRolePriority(a.feedRole) - getRolePriority(b.feedRole);
-      if (roleDiff !== 0) return roleDiff;
-      return a.feedTitle.localeCompare(b.feedTitle);
-    });
-    const primary = candidates[0];
-    const otherTitles = new Set<string>();
-    for (let i = 1; i < candidates.length; i += 1) {
-      if (candidates[i].feedTitle !== primary.feedTitle) {
-        otherTitles.add(candidates[i].feedTitle);
-      }
-    }
-    events.push({
-      ...primary,
-      alsoInFeedTitles: Array.from(otherTitles).sort((a, b) => a.localeCompare(b))
     });
   }
 

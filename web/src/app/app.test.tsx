@@ -1371,13 +1371,13 @@ describe('Tapok UI integration flows', () => {
     expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
   });
 
-  it('17. active Following supports BrowseFeedsSheet, date-grouped timeline, eventId dedupe, status badges, real-image thumbnails, and honest quick filters', async () => {
+  it('17. active Following supports BrowseFeedsSheet, date-grouped timeline, per-feed listings, status badges, real-image thumbnails, and honest quick filters', async () => {
     const retrieval = createFakeRetrievalAdapter();
     const storage = createMemoryStorageAdapter();
     const pubFeedUrl = 'https://davaojs.org/events.atom';
     const dirFeedUrl = 'https://naonao.ph/events.atom';
 
-    // 1. Free online event happening tomorrow (listed in BOTH publisher + directory feeds to verify dedupe & "Also in").
+    // 1. Free online event happening tomorrow (listed in both publisher and directory feeds).
     const sharedEvent = makeEvent({
       id: 'https://davaojs.org/events/online-clinic',
       url: 'https://davaojs.org/events/online-clinic/',
@@ -1498,7 +1498,7 @@ describe('Tapok UI integration flows', () => {
     const engine = createReaderEngine({ retrieval, storage, now: () => FIXED_NOW });
     await engine.init();
 
-    // Subscribe directory feed FIRST, then publisher feed, to verify publisher wins dedupe priority.
+    // Subscribe both feeds to exercise the shared event ID.
     await engine.subscribeFeed({
       kind: 'atom',
       id: dirFeedUrl,
@@ -1599,15 +1599,14 @@ describe('Tapok UI integration flows', () => {
       />,
     );
 
-    // Date-grouped headings, dedupe count (3 unique events, not 4), publisher priority + "Also in", continuous Upcoming + Past sections, jump nav, and real-image thumbnail.
+    // Date grouping, both feed listings, and lifecycle badges.
     expect(
       await screen.findByRole('button', { name: 'All communities' }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole('heading', { name: /Tomorrow/i }),
     ).toBeInTheDocument();
-    expect(screen.getAllByText('Online Code Clinic')).toHaveLength(1);
-    expect(screen.getByText('Also in Naonao Directory')).toBeInTheDocument();
+    expect(screen.getAllByText('Online Code Clinic')).toHaveLength(2);
     expect(screen.getByText('Cancelled Design Jam')).toBeInTheDocument();
     expect(screen.getByText('Cancelled')).toBeInTheDocument();
 
@@ -1620,13 +1619,12 @@ describe('Tapok UI integration flows', () => {
     expect(upcomingJump).toHaveAttribute('aria-controls', 'following-upcoming');
     expect(pastJump).toHaveAttribute('aria-controls', 'following-past');
 
-    // Only the event with an image renders an <img> thumbnail (zero placeholders).
+    // Both listings of the event with a cover render that thumbnail.
     const images = Array.from(document.querySelectorAll('img'));
-    expect(images).toHaveLength(1);
-    expect(images[0]).toHaveAttribute(
-      'src',
-      'https://davaojs.org/images/clinic-cover.jpg',
-    );
+    expect(images).toHaveLength(2);
+    for (const image of images) {
+      expect(image).toHaveAttribute('src', 'https://davaojs.org/images/clinic-cover.jpg');
+    }
 
     const user = userEvent.setup();
 
@@ -1655,13 +1653,13 @@ describe('Tapok UI integration flows', () => {
 
     // Quick filter "Free" includes Online Code Clinic but MUST exclude mixed-pricing Davao Tech Summit.
     await user.click(screen.getByRole('button', { name: 'Free' }));
-    expect(screen.getByText('Online Code Clinic')).toBeInTheDocument();
+    expect(screen.getAllByText('Online Code Clinic')).toHaveLength(2);
     expect(screen.queryByText('Davao Tech Summit')).not.toBeInTheDocument();
 
     // Quick filter "Online" + "This week" keeps Online Code Clinic.
     await user.click(screen.getByRole('button', { name: 'Online' }));
     await user.click(screen.getByRole('button', { name: 'This week' }));
-    expect(screen.getByText('Online Code Clinic')).toBeInTheDocument();
+    expect(screen.getAllByText('Online Code Clinic')).toHaveLength(2);
 
     // Opening BrowseFeedsSheet from active Following header works and shows tag filter pills.
     await user.click(screen.getByRole('button', { name: 'Browse' }));
@@ -1678,26 +1676,28 @@ describe('Tapok UI integration flows', () => {
       }),
     );
 
-    // Switch to Online + Free off? Actually DavaoJS has mixedEvent (not online) and sharedEvent (online).
-    // Filter by Naonao Directory + clear quick filters, or toggle Online + a non-matching combination:
-    // Better: clear Online and verify Davao Tech Summit returns after clicking Clear filters when empty!
-    // Trigger 0 matches by switching site filter to DavaoJS while keeping Online + Free active, then turn off Free?
-    // Wait: Naonao Directory only has sharedEvent (online, free, tomorrow). Let's test Clear filters cleanly:
-    await user.click(screen.getByRole('button', { name: 'Browse' }));
-    const secondBrowse = await screen.findByRole('dialog');
-    await user.click(
-      within(secondBrowse).getByRole('button', {
-        name: 'Close browse communities',
-      }),
-    );
-
-    // Filter to Online + Free + This week is currently showing Online Code Clinic.
-    // Unsubscribe Naonao? No, keep it simple: click Free off, then click DavaoJS + test Clear filters via a 4th scenario?
-    // Even simpler: turn off Online/This week, confirm Davao Tech Summit is visible again when Free is toggled off.
+    // Clear quick filters and select the directory feed.
     await user.click(screen.getByRole('button', { name: 'Free' }));
     await user.click(screen.getByRole('button', { name: 'Online' }));
     await user.click(screen.getByRole('button', { name: 'This week' }));
     expect(screen.getByText('Davao Tech Summit')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'All communities' }));
+    expect(
+      await screen.findByRole('menuitem', { name: 'All communities (4 events)' }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('menuitem', { name: 'Naonao Directory (1)' }));
+    expect(screen.getByText('Online Code Clinic')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Save Online Code Clinic' }));
+
+    await user.click(screen.getByRole('button', { name: 'Naonao Directory (1)' }));
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'All communities (4 events)' }),
+    );
+    expect(
+      screen.getAllByRole('button', { name: 'Open saved event Online Code Clinic' }),
+    ).toHaveLength(2);
+    expect(engine.getSnapshot().events).toHaveLength(1);
   });
 
   it('18. UrlBar shows recovery notice with Browse communities and Copy organizer note for no_openajang_found', async () => {
@@ -3901,7 +3901,7 @@ describe('Tapok UI integration flows', () => {
     ]);
   });
 
-  it('37. Following deduplicates cross-linked same_as events across followed feeds', async () => {
+  it('37. Following keeps cross-linked same_as listings in both feeds', async () => {
     const retrieval = createFakeRetrievalAdapter();
     const storage = createMemoryStorageAdapter();
 
@@ -4036,11 +4036,15 @@ describe('Tapok UI integration flows', () => {
     expect(
       await screen.findByText('Davao Shared Build Night'),
     ).toBeInTheDocument();
+    expect(screen.getByText('Davao Shared Build Night (Mirrored)')).toBeInTheDocument();
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'All communities' }));
     expect(
-      screen.queryByText('Davao Shared Build Night (Mirrored)'),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.getByText('Also in Davao Community Mirror'),
+      await screen.findByRole('menuitem', { name: 'All communities (2 events)' }),
     ).toBeInTheDocument();
+    await user.click(screen.getByRole('menuitem', { name: 'Davao Community Mirror (1)' }));
+    expect(screen.getByText('Davao Shared Build Night (Mirrored)')).toBeInTheDocument();
+    expect(screen.queryByText('Davao Shared Build Night')).not.toBeInTheDocument();
   });
 });

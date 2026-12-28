@@ -12,7 +12,7 @@ function makeInput(
     feedCount: 1,
     activeGroupCount: 0,
     pastCount: 0,
-    totalUniqueEvents: 0,
+    totalListings: 0,
     hasAnyFilter: false,
     hasWarningsOrErrors: false,
     ...overrides,
@@ -68,7 +68,7 @@ describe('deriveFollowingViewState', () => {
 
     expect(
       deriveFollowingViewState(
-        makeInput({ pastCount: 3, totalUniqueEvents: 3 }),
+        makeInput({ pastCount: 3, totalListings: 3 }),
       ),
     ).toEqual({
       kind: 'timeline',
@@ -81,7 +81,7 @@ describe('deriveFollowingViewState', () => {
       deriveFollowingViewState(
         makeInput({
           pastCount: 2,
-          totalUniqueEvents: 3,
+          totalListings: 3,
           hasAnyFilter: true,
         }),
       ),
@@ -97,7 +97,7 @@ describe('deriveFollowingViewState', () => {
     expect(
       deriveFollowingViewState(
         makeInput({
-          totalUniqueEvents: 2,
+          totalListings: 2,
           hasAnyFilter: true,
         }),
       ),

@@ -9,10 +9,8 @@ import type {
   DiscoverFeedStatus,
   DiscoverResponse,
   DirectoryFeedEntry,
-  DirectoryFeedRole,
   DirectoryManifestV1
 } from '../shared/contracts.js';
-import { deduplicateEventCandidates } from '../shared/dedup.js';
 import {
   buildBuiltInDirectoryManifest,
   isSafeHttpUrl,
@@ -25,13 +23,6 @@ const DEFAULT_TIMEOUT_MS = 10_000;
 const DEFAULT_MAX_BYTES = 512 * 1024;
 const DEFAULT_MAX_REDIRECTS = 5;
 const DEFAULT_CONCURRENCY = 4;
-
-const ROLE_PRIORITY: Record<DirectoryFeedRole, number> = {
-  publisher: 0,
-  community: 1,
-  directory: 2,
-  converter: 3
-};
 
 export interface DiscoverServiceOptions {
   retrieval: RetrievalService;
@@ -55,8 +46,7 @@ export interface DiscoverService {
   discover(options?: DiscoverCallOptions): Promise<DiscoverResponse>;
 }
 
-interface CandidateEvent {
-  eventId: string;
+interface DiscoverListing {
   item: DiscoverEventItem;
   sortTime: number;
 }
@@ -69,19 +59,6 @@ function compareStrings(a: string, b: string): number {
   if (a < b) return -1;
   if (a > b) return 1;
   return 0;
-}
-
-function compareCandidates(a: CandidateEvent, b: CandidateEvent): number {
-  const roleDiff = ROLE_PRIORITY[a.item.feedRole] - ROLE_PRIORITY[b.item.feedRole];
-  if (roleDiff !== 0) return roleDiff;
-
-  const titleDiff = compareStrings(a.item.feedTitle, b.item.feedTitle);
-  if (titleDiff !== 0) return titleDiff;
-
-  const idDiff = compareStrings(a.item.feedId, b.item.feedId);
-  if (idDiff !== 0) return idDiff;
-
-  return compareStrings(a.item.feedUrl, b.item.feedUrl);
 }
 
 function parseStartTime(raw: string | undefined): number {
@@ -112,39 +89,6 @@ async function mapWithConcurrency<T, R>(
 
   await Promise.all(Array.from({ length: workerCount }, () => worker()));
   return results;
-}
-
-function deduplicateEvents(candidates: CandidateEvent[]): DiscoverEventItem[] {
-  const groups = deduplicateEventCandidates(
-    candidates.map((candidate) => ({
-      value: candidate,
-      eventId: candidate.eventId,
-      url: candidate.item.resolved.event.url,
-      sameAs: candidate.item.resolved.event.same_as,
-      feedTitle: candidate.item.feedTitle
-    })),
-    { comparePriority: compareCandidates }
-  );
-
-  const resolved = groups.map(({ winner, alsoInFeedTitles }) => ({
-    item: {
-      ...winner.item,
-      alsoInFeedTitles
-    },
-    sortTime: winner.sortTime
-  }));
-
-  resolved.sort((a, b) => {
-    if (a.sortTime !== b.sortTime) return a.sortTime - b.sortTime;
-    const titleDiff = compareStrings(
-      a.item.resolved.event.title,
-      b.item.resolved.event.title
-    );
-    if (titleDiff !== 0) return titleDiff;
-    return compareStrings(a.item.eventId, b.item.eventId);
-  });
-
-  return resolved.map((entry) => entry.item);
 }
 
 export function createDiscoverService(
@@ -216,7 +160,7 @@ export function createDiscoverService(
 
   async function fetchSingleFeed(feed: DirectoryFeedEntry): Promise<{
     status: DiscoverFeedStatus;
-    candidates: CandidateEvent[];
+    listings: DiscoverListing[];
   }> {
     const baseStatus = {
       feedId: feed.id,
@@ -240,7 +184,7 @@ export function createDiscoverService(
             eventCount: 0,
             error: result.message
           },
-          candidates: []
+          listings: []
         };
       }
 
@@ -248,25 +192,21 @@ export function createDiscoverService(
         const previousEvents = (cachedEntry?.response.events ?? []).filter(
           (item) => item.feedId === feed.id
         );
-        const preservedCandidates: CandidateEvent[] = previousEvents.map((item) => ({
-          eventId: item.eventId,
+        const preservedListings: DiscoverListing[] = previousEvents.map((item) => ({
           sortTime: parseStartTime(item.resolved.event.starts_at),
-          item: {
-            ...item,
-            alsoInFeedTitles: []
-          }
+          item
         }));
         return {
           status: {
             ...baseStatus,
             outcome: 'ok',
-            eventCount: preservedCandidates.length
+            eventCount: preservedListings.length
           },
-          candidates: preservedCandidates
+          listings: preservedListings
         };
       }
 
-      const candidates: CandidateEvent[] = [];
+      const listings: DiscoverListing[] = [];
       const hydratedMap = result.hydratedEntries ?? {};
 
       for (const entry of result.feed.entries) {
@@ -280,11 +220,11 @@ export function createDiscoverService(
 
         const canonicalId = eventId(hydrated.resolved.event);
         const entryUpdated = entry.updated || hydrated.resolved.event.updated_at;
-        candidates.push({
-          eventId: canonicalId,
+        listings.push({
           sortTime: parseStartTime(hydrated.resolved.event.starts_at),
           item: {
             eventId: canonicalId,
+            entryId: entry.id,
             resolved: hydrated.resolved,
             feedId: feed.id,
             feedUrl: feed.feedUrl,
@@ -302,9 +242,9 @@ export function createDiscoverService(
         status: {
           ...baseStatus,
           outcome: 'ok',
-          eventCount: candidates.length
+          eventCount: listings.length
         },
-        candidates
+        listings
       };
     } catch (err) {
       return {
@@ -314,7 +254,7 @@ export function createDiscoverService(
           eventCount: 0,
           error: err instanceof Error ? err.message : String(err)
         },
-        candidates: []
+        listings: []
       };
     }
   }
@@ -333,7 +273,7 @@ export function createDiscoverService(
     );
 
     const feeds = feedResults.map((result) => result.status);
-    const allCandidates = feedResults.flatMap((result) => result.candidates);
+    const allListings = feedResults.flatMap((result) => result.listings);
     const anyOk = feeds.some((f) => f.outcome === 'ok');
 
     // Stale-while-error: if every feed failed during refresh and we have a prior
@@ -342,7 +282,15 @@ export function createDiscoverService(
       return { ...cachedEntry.response, cached: true };
     }
 
-    const events = deduplicateEvents(allCandidates);
+    allListings.sort((a, b) => {
+      if (a.sortTime !== b.sortTime) return a.sortTime - b.sortTime;
+      return (
+        compareStrings(a.item.resolved.event.title, b.item.resolved.event.title) ||
+        compareStrings(a.item.eventId, b.item.eventId) ||
+        compareStrings(a.item.feedId, b.item.feedId)
+      );
+    });
+    const events = allListings.map(({ item }) => item);
     const fetchedAtDate = now();
     const response: DiscoverResponse = {
       manifestTitle: manifest.title,

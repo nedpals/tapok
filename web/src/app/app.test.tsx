@@ -2054,7 +2054,7 @@ describe('Tapok UI integration flows', () => {
     });
     expect(heading.closest('article')).toHaveAttribute('lang', 'en-PH');
 
-    // Cover image renders in the 1:1 square frame, and falls back to the 1:1 placeholder on load error.
+    // Cover image adapts to its declared 960x540 landscape dimensions, and falls back to the 1:1 placeholder on load error.
     const coverImg = screen.getByRole('img', {
       name: 'Davao Build Night geometric poster',
     });
@@ -2064,7 +2064,7 @@ describe('Tapok UI integration flows', () => {
     );
     expect(coverImg.closest('figure')).toHaveAttribute(
       'data-cover-layout',
-      'square',
+      'landscape',
     );
     fireEvent.error(coverImg);
     const placeholder = await screen.findByLabelText('Event cover placeholder');
@@ -2549,14 +2549,17 @@ describe('Tapok UI integration flows', () => {
       />,
     );
 
-    // With 0 upcoming events and 1 past event, the past event is already visible below the friendly empty banner.
+    // With 0 upcoming events and 1 past event, the past event is already visible below the quiet-calendar empty state.
     expect(
       await screen.findByText('The calendar is quiet for now'),
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        'Past events are just below, and new announcements will show up here when organizers publish them.',
+        'Follow more Davao communities to fill out your calendar, or look through past events below.',
       ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Browse communities' }),
     ).toBeInTheDocument();
     expect(
       screen.getByText('DavaoJS October Retrospective'),
@@ -2567,10 +2570,28 @@ describe('Tapok UI integration flows', () => {
     const user = userEvent.setup();
     const upcomingJump = screen.getByRole('button', { name: 'Upcoming' });
     const pastJump = screen.getByRole('button', { name: 'Past (1)' });
-    await user.click(screen.getByRole('button', { name: 'Scroll to past events' }));
+    await user.click(screen.getByRole('button', { name: 'View past events' }));
     expect(pastJump).toHaveAttribute('aria-current', 'location');
     await user.click(upcomingJump);
     expect(upcomingJump).toHaveAttribute('aria-current', 'location');
+
+    // Applying This week with 0 upcoming events shows filtered empty banner with Clear filters primary + View past events secondary.
+    await user.click(screen.getByRole('button', { name: 'This week' }));
+    expect(
+      await screen.findByText('Nothing upcoming fits these filters'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Clear a filter to see upcoming meetups, or look through past events below.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'View past events' }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(
+      await screen.findByText('The calendar is quiet for now'),
+    ).toBeInTheDocument();
 
     // Turning on Online yields 0 matches -> crafted empty card + Clear filters restores the past event.
     await user.click(screen.getByRole('button', { name: 'Online' }));
@@ -2583,7 +2604,7 @@ describe('Tapok UI integration flows', () => {
     ).toBeInTheDocument();
   });
 
-  it('26. /event enforces consistent 1:1 square framing for all photos and a 1:1 square placeholder when no photo is present', async () => {
+  it('26. /event adapts poster framing for landscape banners and renders a 1:1 placeholder when no photo is present', async () => {
     const retrieval = createFakeRetrievalAdapter();
     const storage = createMemoryStorageAdapter();
     const photoEv = makeEvent({
@@ -2650,7 +2671,7 @@ describe('Tapok UI integration flows', () => {
     });
     expect(photoImg.closest('figure')).toHaveAttribute(
       'data-cover-layout',
-      'square',
+      'landscape',
     );
     // Utility buttons use crisp visible label "Calendar" with accessible label "Add to calendar (.ics)".
     expect(
@@ -2837,7 +2858,7 @@ describe('Tapok UI integration flows', () => {
       await screen.findByText('Nothing upcoming on your schedule right now'),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: 'Scroll to past events' }),
+      screen.getByRole('button', { name: 'View past events' }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole('button', { name: 'Past (23)' }),
@@ -3438,7 +3459,8 @@ describe('Tapok UI integration flows', () => {
       expect(allAddButtons).toHaveLength(1);
       expect(header).toContainElement(allAddButtons[0]);
 
-      // Live switch back to mobile moves navigation out of the top header into the bottom dock.
+      // Live switch back to mobile moves navigation out of the top header into the centered bottom dock,
+      // while keeping the compact Add link icon inside the sticky top header.
       act(() => {
         desktopMql.matches = false;
         for (const cb of listeners) {
@@ -3451,7 +3473,7 @@ describe('Tapok UI integration flows', () => {
       });
       expect(header).not.toContainElement(mobileNav);
       expect(screen.getAllByRole('button', { name: 'Add link' })).toHaveLength(1);
-      expect(header).not.toContainElement(
+      expect(header).toContainElement(
         screen.getByRole('button', { name: 'Add link' }),
       );
     } finally {
@@ -3461,5 +3483,514 @@ describe('Tapok UI integration flows', () => {
         value: originalMatchMedia,
       });
     }
+  });
+
+  it('34. Manage link is hidden on All Davao and visible on Following when feeds are followed', async () => {
+    const retrieval = createFakeRetrievalAdapter();
+    const storage = createMemoryStorageAdapter();
+    const feedUrl = 'https://davaojs.org/events.atom';
+    const docUrl = 'https://davaojs.org/events/nov-meetup/event.openajang.json';
+    const ev = makeEvent();
+
+    retrieval.setInspect(docUrl, {
+      kind: 'event',
+      suppliedUrl: docUrl,
+      resolved: {
+        event: ev,
+        provenance: makeProvenance({
+          suppliedUrl: docUrl,
+          documentUrl: docUrl,
+          finalFetchedUrl: docUrl,
+          declaredEventUrl: ev.url,
+          viaDiscovery: false,
+        }),
+        relationshipWarnings: [],
+        validationWarnings: [],
+      },
+      discoveredFeeds: [],
+    });
+
+    const engine = createReaderEngine({ retrieval, storage, now: () => FIXED_NOW });
+    await engine.init();
+    await engine.subscribeFeed({
+      kind: 'atom',
+      id: feedUrl,
+      title: 'DavaoJS',
+      updated: '2026-10-29T08:00:00Z',
+      author: { name: 'DavaoJS' },
+      selfUrl: feedUrl,
+      alternateUrl: 'https://davaojs.org',
+      feedUrl,
+      finalUrl: feedUrl,
+      inferredRole: 'publisher',
+      totalEntries: 1,
+      truncated: false,
+      omittedEntries: 0,
+      issues: [],
+      entries: [
+        {
+          index: 0,
+          id: ev.id!,
+          idStatus: 'origin-matched',
+          title: ev.title,
+          updated: ev.updated_at,
+          eventUrl: ev.url,
+          documentUrl: docUrl,
+          categories: [],
+          links: [],
+          issues: [],
+          usable: true,
+        },
+      ],
+    });
+
+    const history = createMemoryHistory({ initialEntries: ['/'] });
+    render(
+      <App
+        engine={engine}
+        history={history}
+        disableAutoRefresh
+        nowOverride={FIXED_NOW}
+      />,
+    );
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Davao events' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Manage' })).not.toBeInTheDocument();
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('tab', { name: /Following/i }));
+    expect(
+      await screen.findByRole('link', { name: 'Manage' }),
+    ).toBeInTheDocument();
+  });
+
+  it('35. past listing cards show date + time without Save when unsaved, and concluded /event promotes Visit organizer without Calendar (.ics)', async () => {
+    const retrieval = createFakeRetrievalAdapter();
+    const storage = createMemoryStorageAdapter();
+    const feedUrl = 'https://davaojs.org/events.atom';
+    const pastDocUrl = 'https://davaojs.org/events/retro-2025/event.openajang.json';
+    const pastEv = makeEvent({
+      id: 'https://davaojs.org/events/retro-2025',
+      url: 'https://davaojs.org/events/retro-2025/',
+      title: 'DavaoJS 2025 Year-End Retro',
+      starts_at: '2025-12-12T18:30:00+08:00',
+      ends_at: '2025-12-12T21:00:00+08:00',
+      organizer: { name: 'DavaoJS', url: 'https://davaojs.org' },
+    });
+
+    retrieval.setInspect(pastDocUrl, {
+      kind: 'event',
+      suppliedUrl: pastDocUrl,
+      resolved: {
+        event: pastEv,
+        provenance: makeProvenance({
+          suppliedUrl: pastDocUrl,
+          documentUrl: pastDocUrl,
+          finalFetchedUrl: pastDocUrl,
+          declaredEventUrl: pastEv.url,
+          viaDiscovery: false,
+        }),
+        relationshipWarnings: [],
+        validationWarnings: [],
+      },
+      discoveredFeeds: [],
+    });
+
+    const engine = createReaderEngine({ retrieval, storage, now: () => FIXED_NOW });
+    await engine.init();
+    await engine.subscribeFeed({
+      kind: 'atom',
+      id: feedUrl,
+      title: 'DavaoJS',
+      updated: '2025-12-01T08:00:00Z',
+      author: { name: 'DavaoJS' },
+      selfUrl: feedUrl,
+      alternateUrl: 'https://davaojs.org',
+      feedUrl,
+      finalUrl: feedUrl,
+      inferredRole: 'publisher',
+      totalEntries: 1,
+      truncated: false,
+      omittedEntries: 0,
+      issues: [],
+      entries: [
+        {
+          index: 0,
+          id: pastEv.id!,
+          idStatus: 'origin-matched',
+          title: pastEv.title,
+          updated: pastEv.updated_at,
+          eventUrl: pastEv.url,
+          documentUrl: pastDocUrl,
+          categories: [],
+          links: [],
+          issues: [],
+          usable: true,
+        },
+      ],
+    });
+
+    const history = createMemoryHistory({ initialEntries: ['/?view=following'] });
+    render(
+      <App
+        engine={engine}
+        history={history}
+        disableAutoRefresh
+        nowOverride={FIXED_NOW}
+      />,
+    );
+
+    const pastSection = (await screen.findByText('DavaoJS 2025 Year-End Retro')).closest(
+      'section',
+    )!;
+    // Past card displays compact cross-year date + time and Ended badge, with no Save pill when unsaved.
+    expect(
+      within(pastSection).getByText(/Dec 12, 2025 · 6:30 PM/),
+    ).toBeInTheDocument();
+    expect(within(pastSection).getByText('Ended')).toBeInTheDocument();
+    expect(
+      within(pastSection).queryByRole('button', { name: /Save DavaoJS 2025 Year-End Retro/i }),
+    ).not.toBeInTheDocument();
+
+    // Open preview sheet and expand to concluded /event page.
+    const user = userEvent.setup();
+    await user.click(within(pastSection).getByText('DavaoJS 2025 Year-End Retro'));
+    const sheet = await screen.findByRole('dialog');
+    expect(within(sheet).getByText('Ended')).toBeInTheDocument();
+    await user.click(within(sheet).getByRole('button', { name: /Full details/i }));
+
+    expect(
+      await screen.findByRole('heading', {
+        level: 1,
+        name: 'DavaoJS 2025 Year-End Retro',
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Ended')).toBeInTheDocument();
+    expect(
+      screen.getByRole('link', { name: 'Visit organizer' }),
+    ).toHaveAttribute('href', 'https://davaojs.org');
+    expect(
+      screen.queryByRole('button', { name: 'Add to calendar (.ics)' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('36. Demo badge renders on sample events and 1-click Remove demo data clears legacy demo data while preserving live items', async () => {
+    const retrieval = createFakeRetrievalAdapter();
+    const storage = createMemoryStorageAdapter();
+    const liveFeedUrl = 'https://davaojs.org/events.atom';
+    const liveDocUrl = 'https://davaojs.org/events/live-meetup/event.openajang.json';
+    const liveEv = makeEvent({
+      id: 'https://davaojs.org/events/live-meetup',
+      url: 'https://davaojs.org/events/live-meetup/',
+      title: 'Live DavaoJS Meetup',
+    });
+
+    const demoFeedUrl = 'https://tapok.davao/demo/davao-open-web.atom';
+    const demoDocUrl = 'https://tapok.davao/demo/events/sample-meetup.openajang.json';
+    const demoEv = makeEvent({
+      id: 'urn:openajang:demo:sample-meetup',
+      url: 'https://tapok.davao/demo/events/sample-meetup',
+      title: 'Built-In Demo Meetup',
+      organizer: { name: 'Demo Organizers', url: 'https://tapok.davao/demo' },
+    });
+
+    retrieval.setInspect(liveDocUrl, {
+      kind: 'event',
+      suppliedUrl: liveDocUrl,
+      resolved: {
+        event: liveEv,
+        provenance: makeProvenance({
+          suppliedUrl: liveDocUrl,
+          documentUrl: liveDocUrl,
+          finalFetchedUrl: liveDocUrl,
+          declaredEventUrl: liveEv.url,
+          viaDiscovery: false,
+        }),
+        relationshipWarnings: [],
+        validationWarnings: [],
+      },
+      discoveredFeeds: [],
+    });
+    retrieval.setInspect(demoDocUrl, {
+      kind: 'event',
+      suppliedUrl: demoDocUrl,
+      resolved: {
+        event: demoEv,
+        provenance: makeProvenance({
+          suppliedUrl: demoDocUrl,
+          documentUrl: demoDocUrl,
+          finalFetchedUrl: demoDocUrl,
+          declaredEventUrl: demoEv.url,
+          sourceHost: 'tapok.davao',
+          viaDiscovery: false,
+        }),
+        relationshipWarnings: [],
+        validationWarnings: [],
+      },
+      discoveredFeeds: [],
+    });
+
+    const engine = createReaderEngine({ retrieval, storage, now: () => FIXED_NOW });
+    await engine.init();
+    await engine.subscribeFeed({
+      kind: 'atom',
+      id: liveFeedUrl,
+      title: 'DavaoJS',
+      updated: '2026-10-29T08:00:00Z',
+      author: { name: 'DavaoJS' },
+      selfUrl: liveFeedUrl,
+      alternateUrl: 'https://davaojs.org',
+      feedUrl: liveFeedUrl,
+      finalUrl: liveFeedUrl,
+      inferredRole: 'publisher',
+      totalEntries: 1,
+      truncated: false,
+      omittedEntries: 0,
+      issues: [],
+      entries: [
+        {
+          index: 0,
+          id: liveEv.id!,
+          idStatus: 'origin-matched',
+          title: liveEv.title,
+          updated: liveEv.updated_at,
+          eventUrl: liveEv.url,
+          documentUrl: liveDocUrl,
+          categories: [],
+          links: [],
+          issues: [],
+          usable: true,
+        },
+      ],
+    });
+    await engine.subscribeFeed({
+      kind: 'atom',
+      id: demoFeedUrl,
+      title: 'Demo Feed',
+      updated: '2026-10-29T08:00:00Z',
+      author: { name: 'Demo Organizers' },
+      selfUrl: demoFeedUrl,
+      alternateUrl: 'https://tapok.davao/demo',
+      feedUrl: demoFeedUrl,
+      finalUrl: demoFeedUrl,
+      inferredRole: 'publisher',
+      totalEntries: 1,
+      truncated: false,
+      omittedEntries: 0,
+      issues: [],
+      entries: [
+        {
+          index: 0,
+          id: demoEv.id!,
+          idStatus: 'origin-matched',
+          title: demoEv.title,
+          updated: demoEv.updated_at,
+          eventUrl: demoEv.url,
+          documentUrl: demoDocUrl,
+          categories: [],
+          links: [],
+          issues: [],
+          usable: true,
+        },
+      ],
+    });
+    await engine.saveEvent({
+      event: liveEv,
+      provenance: makeProvenance({
+        documentUrl: liveDocUrl,
+        finalFetchedUrl: liveDocUrl,
+        declaredEventUrl: liveEv.url,
+      }),
+      relationshipWarnings: [],
+      validationWarnings: [],
+    });
+    await engine.saveEvent({
+      event: demoEv,
+      provenance: makeProvenance({
+        documentUrl: demoDocUrl,
+        finalFetchedUrl: demoDocUrl,
+        declaredEventUrl: demoEv.url,
+        sourceHost: 'tapok.davao',
+      }),
+      relationshipWarnings: [],
+      validationWarnings: [],
+    });
+
+    const history = createMemoryHistory({ initialEntries: ['/?view=following'] });
+    render(
+      <App
+        engine={engine}
+        history={history}
+        disableAutoRefresh
+        nowOverride={FIXED_NOW}
+      />,
+    );
+
+    expect(
+      await screen.findByText('Demo events are still saved in this browser'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Built-In Demo Meetup')).toBeInTheDocument();
+    expect(screen.getByText('Live DavaoJS Meetup')).toBeInTheDocument();
+    expect(screen.getByText('Demo')).toBeInTheDocument();
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Remove demo data' }));
+
+    await waitFor(() => {
+      expect(screen.queryByText('Built-In Demo Meetup')).not.toBeInTheDocument();
+    });
+    expect(screen.getByText('Live DavaoJS Meetup')).toBeInTheDocument();
+    expect(
+      screen.queryByText('Demo events are still saved in this browser'),
+    ).not.toBeInTheDocument();
+    expect(engine.getSnapshot().feeds.map((f) => f.title)).toEqual(['DavaoJS']);
+    expect(engine.getSnapshot().events.map((e) => e.event.title)).toEqual([
+      'Live DavaoJS Meetup',
+    ]);
+  });
+
+  it('37. Following deduplicates cross-linked same_as events across followed feeds', async () => {
+    const retrieval = createFakeRetrievalAdapter();
+    const storage = createMemoryStorageAdapter();
+
+    const primaryFeedUrl = 'https://davaojs.org/events.atom';
+    const primaryDocUrl = 'https://davaojs.org/events/shared-night/event.openajang.json';
+    const primaryEv = makeEvent({
+      id: 'https://davaojs.org/events/shared-night',
+      url: 'https://davaojs.org/events/shared-night/',
+      title: 'Davao Shared Build Night',
+    });
+
+    const mirrorFeedUrl = 'https://bridge.example.org/davao.atom';
+    const mirrorDocUrl = 'https://bridge.example.org/events/shared-night.openajang.json';
+    const mirrorEv = makeEvent({
+      id: 'https://bridge.example.org/events/shared-night',
+      url: 'https://bridge.example.org/events/shared-night/',
+      same_as: ['https://www.davaojs.org/events/shared-night'],
+      title: 'Davao Shared Build Night (Mirrored)',
+    });
+
+    retrieval.setInspect(primaryDocUrl, {
+      kind: 'event',
+      suppliedUrl: primaryDocUrl,
+      resolved: {
+        event: primaryEv,
+        provenance: makeProvenance({
+          suppliedUrl: primaryDocUrl,
+          documentUrl: primaryDocUrl,
+          finalFetchedUrl: primaryDocUrl,
+          declaredEventUrl: primaryEv.url,
+          viaDiscovery: false,
+        }),
+        relationshipWarnings: [],
+        validationWarnings: [],
+      },
+      discoveredFeeds: [],
+    });
+    retrieval.setInspect(mirrorDocUrl, {
+      kind: 'event',
+      suppliedUrl: mirrorDocUrl,
+      resolved: {
+        event: mirrorEv,
+        provenance: makeProvenance({
+          suppliedUrl: mirrorDocUrl,
+          documentUrl: mirrorDocUrl,
+          finalFetchedUrl: mirrorDocUrl,
+          declaredEventUrl: mirrorEv.url,
+          sourceHost: 'bridge.example.org',
+          viaDiscovery: false,
+        }),
+        relationshipWarnings: [],
+        validationWarnings: [],
+      },
+      discoveredFeeds: [],
+    });
+
+    const engine = createReaderEngine({ retrieval, storage, now: () => FIXED_NOW });
+    await engine.init();
+    await engine.subscribeFeed({
+      kind: 'atom',
+      id: primaryFeedUrl,
+      title: 'DavaoJS',
+      updated: '2026-10-29T08:00:00Z',
+      author: { name: 'DavaoJS' },
+      selfUrl: primaryFeedUrl,
+      alternateUrl: 'https://davaojs.org',
+      feedUrl: primaryFeedUrl,
+      finalUrl: primaryFeedUrl,
+      inferredRole: 'publisher',
+      totalEntries: 1,
+      truncated: false,
+      omittedEntries: 0,
+      issues: [],
+      entries: [
+        {
+          index: 0,
+          id: primaryEv.id!,
+          idStatus: 'origin-matched',
+          title: primaryEv.title,
+          updated: primaryEv.updated_at,
+          eventUrl: primaryEv.url,
+          documentUrl: primaryDocUrl,
+          categories: [],
+          links: [],
+          issues: [],
+          usable: true,
+        },
+      ],
+    });
+    await engine.subscribeFeed({
+      kind: 'atom',
+      id: mirrorFeedUrl,
+      title: 'Davao Community Mirror',
+      updated: '2026-10-29T08:00:00Z',
+      author: { name: 'Davao Community Mirror' },
+      selfUrl: mirrorFeedUrl,
+      alternateUrl: 'https://bridge.example.org',
+      feedUrl: mirrorFeedUrl,
+      finalUrl: mirrorFeedUrl,
+      inferredRole: 'directory',
+      totalEntries: 1,
+      truncated: false,
+      omittedEntries: 0,
+      issues: [],
+      entries: [
+        {
+          index: 0,
+          id: mirrorEv.id!,
+          idStatus: 'origin-matched',
+          title: mirrorEv.title,
+          updated: mirrorEv.updated_at,
+          eventUrl: mirrorEv.url,
+          documentUrl: mirrorDocUrl,
+          categories: [],
+          links: [],
+          issues: [],
+          usable: true,
+        },
+      ],
+    });
+
+    const history = createMemoryHistory({ initialEntries: ['/?view=following'] });
+    render(
+      <App
+        engine={engine}
+        history={history}
+        disableAutoRefresh
+        nowOverride={FIXED_NOW}
+      />,
+    );
+
+    expect(
+      await screen.findByText('Davao Shared Build Night'),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText('Davao Shared Build Night (Mirrored)'),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByText('Also in Davao Community Mirror'),
+    ).toBeInTheDocument();
   });
 });

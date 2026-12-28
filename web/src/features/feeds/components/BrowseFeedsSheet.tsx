@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Check, Compass } from 'lucide-react';
+import { AlertCircle, Check, Compass } from 'lucide-react';
 import { formatDisplayDomain } from '@/features/events';
 import type { DirectoryFeedEntry, DirectoryFeedRole } from '@/lib/suggestedFeeds';
 import {
@@ -55,6 +55,10 @@ export interface CommunityDirectoryListProps {
   followedFeedUrls: ReadonlySet<string>;
   pendingFeedUrl?: string | null;
   loading?: boolean;
+  error?: string | null;
+  onRetry?: () => void;
+  retrying?: boolean;
+  errorSurface?: 'card' | 'subtle';
   onFollow: (entry: DirectoryFeedEntry) => void;
   onFollowAll?: (entries: readonly DirectoryFeedEntry[]) => void;
   isFollowingAll?: boolean;
@@ -67,6 +71,10 @@ export function CommunityDirectoryList({
   followedFeedUrls,
   pendingFeedUrl = null,
   loading = false,
+  error = null,
+  onRetry,
+  retrying = false,
+  errorSurface = 'subtle',
   onFollow,
   onFollowAll,
   isFollowingAll = false,
@@ -136,6 +144,33 @@ export function CommunityDirectoryList({
           </div>
         ))}
       </div>
+    );
+  }
+
+  if (error && feeds.length === 0) {
+    return (
+      <StateCard
+        surface={errorSurface}
+        tone="warning"
+        role="alert"
+        icon={<AlertCircle className="size-5" aria-hidden="true" />}
+        title="Could not load communities"
+        description={error}
+        action={
+          onRetry ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              loading={retrying}
+              onClick={onRetry}
+              className="min-h-10"
+            >
+              Retry
+            </Button>
+          ) : undefined
+        }
+        className={className}
+      />
     );
   }
 
@@ -230,7 +265,7 @@ export function CommunityDirectoryList({
                       {entry.title}
                     </span>
                     {entry.isSample ? (
-                      <Badge tone="neutral">Sample</Badge>
+                      <Badge tone="mango">Demo</Badge>
                     ) : null}
                   </div>
                   {entry.description ? (
@@ -304,6 +339,9 @@ export interface BrowseFeedsSheetProps {
   followedFeedUrls: ReadonlySet<string>;
   pendingFeedUrl?: string | null;
   loading?: boolean;
+  error?: string | null;
+  onRetry?: () => void;
+  retrying?: boolean;
   onFollow: (entry: DirectoryFeedEntry) => void;
   onFollowAll?: (entries: readonly DirectoryFeedEntry[]) => void;
   isFollowingAll?: boolean;
@@ -318,6 +356,9 @@ export function BrowseFeedsSheet({
   followedFeedUrls,
   pendingFeedUrl = null,
   loading = false,
+  error = null,
+  onRetry,
+  retrying = false,
   onFollow,
   onFollowAll,
   isFollowingAll = false,
@@ -337,6 +378,9 @@ export function BrowseFeedsSheet({
           followedFeedUrls={followedFeedUrls}
           pendingFeedUrl={pendingFeedUrl}
           loading={loading}
+          error={error}
+          onRetry={onRetry}
+          retrying={retrying}
           onFollow={onFollow}
           onFollowAll={onFollowAll}
           isFollowingAll={isFollowingAll}

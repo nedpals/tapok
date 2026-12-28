@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CalendarDays } from 'lucide-react';
+import { hasDemoDataInSnapshot, isDemoEventRecord } from '@shared/demo';
 import { AddLinkSheet } from '@/features/import';
 import {
+  DemoDataNotice,
   useAcknowledgeChangesMutation,
   useReader,
   useReaderSnapshot,
 } from '@/features/reader';
+import { hasConfiguredDirectoryUrl } from '@/lib/suggestedFeeds';
 import { Button, Skeleton, StateCard, cn } from '@/ui';
 import { groupAndSortEvents } from '../display';
 import { deriveEventsHomeViewState } from '../eventsHomeViewState';
@@ -32,6 +35,15 @@ export function EventsHome({
   const [addLinkOpen, setAddLinkOpen] = useState(false);
   const [visiblePastCount, setVisiblePastCount] = useState(PAST_PAGE_SIZE);
   const pastSentinelRef = useRef<HTMLDivElement | null>(null);
+
+  const demoSummary = useMemo(
+    () => hasDemoDataInSnapshot(snapshot),
+    [snapshot],
+  );
+  const showDemoNotice =
+    demoSummary.demoEventCount > 0 &&
+    (hasConfiguredDirectoryUrl() ||
+      snapshot.events.some((event) => !isDemoEventRecord(event)));
 
   const groups = useMemo(
     () => groupAndSortEvents(snapshot.events, now),
@@ -216,6 +228,7 @@ export function EventsHome({
             onDismissAll={handleDismissAllUpdates}
           />
         ) : null}
+        {showDemoNotice ? <DemoDataNotice kind="events" /> : null}
       </div>
 
       {showSectionJump ? (
@@ -262,6 +275,7 @@ export function EventsHome({
                   <NextUpBlock
                     model={nextUpModel}
                     now={now}
+                    isDemo={isDemoEventRecord(nextUpModel.record)}
                     onOpen={() => onOpenSavedEvent(nextUpModel.record.id)}
                   />
                 </section>
@@ -283,6 +297,8 @@ export function EventsHome({
                       <ListingRow
                         key={model.record.id}
                         model={model}
+                        now={now}
+                        isDemo={isDemoEventRecord(model.record)}
                         index={idx}
                         onOpen={() => onOpenSavedEvent(model.record.id)}
                       />
@@ -307,6 +323,8 @@ export function EventsHome({
                       <ListingRow
                         key={model.record.id}
                         model={model}
+                        now={now}
+                        isDemo={isDemoEventRecord(model.record)}
                         index={idx}
                         onOpen={() => onOpenSavedEvent(model.record.id)}
                       />
@@ -331,6 +349,8 @@ export function EventsHome({
                       <ListingRow
                         key={model.record.id}
                         model={model}
+                        now={now}
+                        isDemo={isDemoEventRecord(model.record)}
                         index={idx}
                         onOpen={() => onOpenSavedEvent(model.record.id)}
                       />
@@ -353,7 +373,7 @@ export function EventsHome({
                     onClick={() => jumpToSection('past')}
                     className="min-h-10"
                   >
-                    Scroll to past events
+                    View past events
                   </Button>
                 ) : undefined
               }
@@ -386,6 +406,8 @@ export function EventsHome({
                 <ListingRow
                   key={model.record.id}
                   model={model}
+                  now={now}
+                  isDemo={isDemoEventRecord(model.record)}
                   index={idx}
                   onOpen={() => onOpenSavedEvent(model.record.id)}
                 />

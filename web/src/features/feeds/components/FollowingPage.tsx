@@ -22,6 +22,7 @@ import {
 } from '@/features/events';
 import { AddLinkSheet } from '@/features/import';
 import {
+  DemoDataNotice,
   collectFollowedFeedUrls,
   findDirectoryEntryForFeed,
   seedEventPreviewCache,
@@ -42,7 +43,11 @@ import type {
   FeedProvenance,
   SubscribedFeedRecord,
 } from '@/features/reader/types';
-import type { DirectoryFeedEntry, DirectoryFeedRole } from '@/lib/suggestedFeeds';
+import {
+  hasConfiguredDirectoryUrl,
+  type DirectoryFeedEntry,
+  type DirectoryFeedRole,
+} from '@/lib/suggestedFeeds';
 import {
   Button,
   FilterPill,
@@ -59,6 +64,15 @@ import {
   useToastManager,
 } from '@/ui';
 import type { FeedRole, ResolvedEventPayload } from '@shared/contracts';
+import {
+  deduplicateEventCandidates,
+  type DedupCandidate,
+} from '@shared/dedup';
+import {
+  hasDemoDataInSnapshot,
+  isDemoEventRecord,
+  isDemoFeedRecord,
+} from '@shared/demo';
 import { classifyFeedEntryState } from '../entryState';
 import {
   deriveFollowingViewState,
@@ -87,6 +101,7 @@ interface ResolvedAnnouncement {
   feedProvenance: FeedProvenance;
   model: EventDisplayModel;
   alsoInFeedTitles: string[];
+  isSample: boolean;
   startMs: number;
   hasValidStart: boolean;
   displayDayMs: number | null;
@@ -264,17 +279,36 @@ function compareStartDesc(a: ResolvedAnnouncement, b: ResolvedAnnouncement): num
   return a.eventId.localeCompare(b.eventId);
 }
 
+function compareStrings(a: string, b: string): number {
+  const lowerA = a.toLowerCase();
+  const lowerB = b.toLowerCase();
+  if (lowerA < lowerB) return -1;
+  if (lowerA > lowerB) return 1;
+  if (a < b) return -1;
+  if (a > b) return 1;
+  return 0;
+}
+
 function compareCandidatePriority(
-  a: { feed: SubscribedFeedRecord; item: FeedEntryRecord },
-  b: { feed: SubscribedFeedRecord; item: FeedEntryRecord },
+  a: {
+    feed: SubscribedFeedRecord;
+    item: FeedEntryRecord;
+    effectiveRole: DirectoryFeedRole | FeedRole;
+  },
+  b: {
+    feed: SubscribedFeedRecord;
+    item: FeedEntryRecord;
+    effectiveRole: DirectoryFeedRole | FeedRole;
+  },
 ): number {
-  const roleDiff = getRolePriority(a.feed.role) - getRolePriority(b.feed.role);
+  const roleDiff =
+    getRolePriority(a.effectiveRole) - getRolePriority(b.effectiveRole);
   if (roleDiff !== 0) return roleDiff;
-  const titleDiff = a.feed.title.localeCompare(b.feed.title);
+  const titleDiff = compareStrings(a.feed.title, b.feed.title);
   if (titleDiff !== 0) return titleDiff;
-  const feedDiff = a.feed.feedId.localeCompare(b.feed.feedId);
+  const feedDiff = compareStrings(a.feed.feedId, b.feed.feedId);
   if (feedDiff !== 0) return feedDiff;
-  return (a.item.entry.id ?? '').localeCompare(b.item.entry.id ?? '');
+  return compareStrings(a.item.entry.id ?? '', b.item.entry.id ?? '');
 }
 
 function TimelineSkeleton({ label }: { label: string }) {
@@ -364,6 +398,12 @@ export function FollowingPage({
   const pastSentinelRef = useRef<HTMLDivElement | null>(null);
 
   const directoryFeeds = directoryQuery.data?.feeds ?? [];
+  const directoryErrorMessage =
+    directoryQuery.isError && directoryFeeds.length === 0
+      ? directoryQuery.error instanceof Error
+        ? directoryQuery.error.message
+        : 'Check your connection and try again.'
+      : null;
   const directoryByFeedUrl = useMemo(() => {
     const map = new Map<string, DirectoryFeedEntry>();
     for (const entry of directoryFeeds) {
@@ -371,6 +411,10 @@ export function FollowingPage({
     }
     return map;
   }, [directoryFeeds]);
+  const demoSummary = useMemo(
+    () => hasDemoDataInSnapshot(snapshot, directoryByFeedUrl),
+    [snapshot, directoryByFeedUrl],
+  );
 
   const discoverData = discoverQuery.data;
   const discoverFailedFeeds = useMemo(
@@ -530,6 +574,7 @@ export function FollowingPage({
         feedProvenance,
         model,
         alsoInFeedTitles: item.alsoInFeedTitles,
+        isSample: item.isSample,
         startMs,
         hasValidStart,
         displayDayMs,
@@ -548,16 +593,16 @@ export function FollowingPage({
         ? snapshot.feeds
         : snapshot.feeds.filter((feed) => feed.feedId === selectedFeedId);
 
-    const candidatesByEventId = new Map<
-      string,
-      Array<{
-        key: string;
-        feed: SubscribedFeedRecord;
-        item: FeedEntryRecord;
-        resolved: ResolvedEventPayload;
-        model: EventDisplayModel;
-      }>
-    >();
+    type FollowingCandidate = {
+      key: string;
+      feed: SubscribedFeedRecord;
+      item: FeedEntryRecord;
+      resolved: ResolvedEventPayload;
+      model: EventDisplayModel;
+      effectiveRole: DirectoryFeedRole | FeedRole;
+    };
+
+    const candidates: DedupCandidate<FollowingCandidate>[] = [];
     const warningList: WarningAnnouncement[] = [];
     const errorList: Array<{ feedId: string; title: string; error: string }> =
       [];
@@ -570,6 +615,9 @@ export function FollowingPage({
           error: feed.lastError,
         });
       }
+      const dirEntry = findDirectoryEntryForFeed(feed, directoryByFeedUrl);
+      const effectiveRole: DirectoryFeedRole | FeedRole =
+        dirEntry?.role ?? feed.role;
       for (const item of feed.entries) {
         const state = classifyFeedEntryState(item);
         const key = `${feed.feedId}:${item.entry.id}`;
@@ -588,31 +636,25 @@ export function FollowingPage({
             validationWarnings: item.validationWarnings,
           };
           const model = buildPreviewDisplayModel(resolved, now);
-          const id = model.record.id;
-          const existing = candidatesByEventId.get(id);
-          if (existing) {
-            existing.push({ key, feed, item, resolved, model });
-          } else {
-            candidatesByEventId.set(id, [{ key, feed, item, resolved, model }]);
-          }
+          candidates.push({
+            value: { key, feed, item, resolved, model, effectiveRole },
+            eventId: model.record.id,
+            url: model.record.event.url,
+            sameAs: model.record.event.same_as,
+            feedTitle: feed.title,
+          });
         } else {
           warningList.push({ key, feed, item, state });
         }
       }
     }
 
+    const dedupedGroups = deduplicateEventCandidates(candidates, {
+      comparePriority: compareCandidatePriority,
+    });
     const dedupedList: ResolvedAnnouncement[] = [];
-    for (const [eventId, candidates] of candidatesByEventId.entries()) {
-      candidates.sort(compareCandidatePriority);
-      const primary = candidates[0];
-      const otherTitles = new Set<string>();
-      for (let i = 1; i < candidates.length; i += 1) {
-        const title = candidates[i].feed.title;
-        if (title !== primary.feed.title) {
-          otherTitles.add(title);
-        }
-      }
-
+    for (const group of dedupedGroups) {
+      const primary = group.winner;
       const dirEntry = findDirectoryEntryForFeed(
         primary.feed,
         directoryByFeedUrl,
@@ -646,15 +688,14 @@ export function FollowingPage({
 
       dedupedList.push({
         key: primary.key,
-        eventId,
+        eventId: model.record.id,
         feedId: primary.feed.feedId,
         feedTitle: primary.feed.title,
         resolved: primary.resolved,
         feedProvenance,
         model,
-        alsoInFeedTitles: Array.from(otherTitles).sort((a, b) =>
-          a.localeCompare(b),
-        ),
+        alsoInFeedTitles: group.alsoInFeedTitles,
+        isSample: isDemoFeedRecord(primary.feed, dirEntry),
         startMs,
         hasValidStart,
         displayDayMs,
@@ -1000,14 +1041,21 @@ export function FollowingPage({
     : allMenuLabel;
   const allFollowingFeedsAreSample =
     snapshot.feeds.length > 0 &&
-    snapshot.feeds.every(
-      (feed) =>
-        findDirectoryEntryForFeed(feed, directoryByFeedUrl)?.isSample === true,
+    snapshot.feeds.every((feed) =>
+      isDemoFeedRecord(
+        feed,
+        findDirectoryEntryForFeed(feed, directoryByFeedUrl),
+      ),
     );
   const isSampleOnly =
     activeView === 'discover'
       ? allDiscoverEventsAreSample
       : allFollowingFeedsAreSample;
+  const showFollowingDemoNotice =
+    activeView === 'following' &&
+    snapshot.feeds.length > 0 &&
+    demoSummary.hasDemo &&
+    (hasConfiguredDirectoryUrl() || !allFollowingFeedsAreSample);
   const showBrowseButton = !(
     activeView === 'following' && snapshot.feeds.length === 0
   );
@@ -1032,66 +1080,74 @@ export function FollowingPage({
 
   const renderAnnouncementRow = (
     entry: ResolvedAnnouncement,
-    staggerIndex?: number,
+    options?: { staggerIndex?: number; isPast?: boolean },
   ) => {
+    const isPast = options?.isPast ?? false;
     const isSaved = savedEventIds.has(entry.eventId);
     const isSavingThis =
       saveEventMutation.isPending &&
       saveEventMutation.variables?.entryKey === entry.key;
+    const isDemo = isDemoEventRecord({
+      ...entry.model.record,
+      isSample: entry.isSample,
+    });
+
+    const footerAction = isSaved ? (
+      <Button
+        variant="positive"
+        size="xs"
+        shape="pill"
+        onClick={() => onOpenSavedEvent(entry.eventId)}
+        aria-label={`Open saved event ${entry.model.record.event.title}`}
+      >
+        <Check
+          className={cn(
+            'size-4',
+            recentlySavedIds.has(entry.eventId) && 'tapok-bookmark-pop',
+          )}
+          strokeWidth={2}
+          aria-hidden="true"
+        />
+        <span>Saved</span>
+      </Button>
+    ) : isPast ? undefined : (
+      <Button
+        variant="secondary"
+        size="xs"
+        shape="pill"
+        disabled={isSavingThis}
+        loading={isSavingThis}
+        onClick={() => void handleSaveEntry(entry)}
+        aria-label={`Save ${entry.model.record.event.title}`}
+        className="hover:text-accent-text"
+      >
+        {!isSavingThis ? (
+          <Bookmark
+            className="size-4"
+            strokeWidth={2}
+            aria-hidden="true"
+          />
+        ) : null}
+        <span>Save</span>
+      </Button>
+    );
 
     return (
       <ListingRow
         key={entry.key}
         layout="timeline"
+        showDate={isPast}
+        now={now}
+        isDemo={isDemo}
         model={entry.model}
-        index={staggerIndex}
+        index={options?.staggerIndex}
         onOpen={() => handleOpenEntryPreview(entry)}
         secondaryMeta={
           entry.alsoInFeedTitles.length > 0
             ? `Also in ${entry.alsoInFeedTitles.join(', ')}`
             : null
         }
-        footerAction={
-          isSaved ? (
-            <Button
-              variant="positive"
-              size="xs"
-              shape="pill"
-              onClick={() => onOpenSavedEvent(entry.eventId)}
-              aria-label={`Open saved event ${entry.model.record.event.title}`}
-            >
-              <Check
-                className={cn(
-                  'size-4',
-                  recentlySavedIds.has(entry.eventId) && 'tapok-bookmark-pop',
-                )}
-                strokeWidth={2}
-                aria-hidden="true"
-              />
-              <span>Saved</span>
-            </Button>
-          ) : (
-            <Button
-              variant="secondary"
-              size="xs"
-              shape="pill"
-              disabled={isSavingThis}
-              loading={isSavingThis}
-              onClick={() => void handleSaveEntry(entry)}
-              aria-label={`Save ${entry.model.record.event.title}`}
-              className="hover:text-accent-text"
-            >
-              {!isSavingThis ? (
-                <Bookmark
-                  className="size-4"
-                  strokeWidth={2}
-                  aria-hidden="true"
-                />
-              ) : null}
-              <span>Save</span>
-            </Button>
-          )
-        }
+        footerAction={footerAction}
       />
     );
   };
@@ -1118,7 +1174,7 @@ export function FollowingPage({
                   Browse
                 </Button>
               ) : null}
-              {snapshot.feeds.length > 0 ? (
+              {activeView === 'following' && snapshot.feeds.length > 0 ? (
                 <Link
                   to="/subscriptions"
                   className={buttonClassName({ variant: 'secondary', size: 'sm' })}
@@ -1423,6 +1479,10 @@ export function FollowingPage({
             pendingFeedUrl={pendingFollowUrl}
             isFollowingAll={followStarterPackMutation.isPending}
             loading={directoryQuery.isPending}
+            error={directoryErrorMessage}
+            errorSurface="card"
+            onRetry={() => void directoryQuery.refetch()}
+            retrying={directoryQuery.isFetching}
             onFollow={(entry) => void handleFollowSuggested(entry)}
           />
 
@@ -1439,6 +1499,11 @@ export function FollowingPage({
         </section>
       ) : (
         <div className="mx-auto w-full md:max-w-[760px]">
+          {showFollowingDemoNotice ? (
+            <div className="px-4 pt-4 md:px-6">
+              <DemoDataNotice kind="events" />
+            </div>
+          ) : null}
           {(() => {
             switch (viewState.kind) {
               case 'timeline':
@@ -1484,7 +1549,9 @@ export function FollowingPage({
                               {group.items.map((entry) => {
                                 const idx = activeCardIndex;
                                 activeCardIndex += 1;
-                                return renderAnnouncementRow(entry, idx);
+                                return renderAnnouncementRow(entry, {
+                                  staggerIndex: idx,
+                                });
                               })}
                             </div>
                           </section>
@@ -1500,30 +1567,41 @@ export function FollowingPage({
                           }
                           description={
                             viewState.upcomingFilteredEmpty
-                              ? 'Try removing a filter, or scroll down for past events from these sites.'
-                              : 'Past events are just below, and new announcements will show up here when organizers publish them.'
+                              ? 'Clear a filter to see upcoming meetups, or look through past events below.'
+                              : activeView === 'discover'
+                                ? 'Follow local Davao communities to catch upcoming meetups when organizers post them, or look through past events below.'
+                                : 'Follow more Davao communities to fill out your calendar, or look through past events below.'
                           }
                           action={
-                            <Button
-                              variant="secondary"
-                              size="sm"
-                              onClick={() => jumpToSection('past')}
-                              className="min-h-10"
-                            >
-                              Scroll to past events
-                            </Button>
-                          }
-                          secondaryAction={
                             viewState.upcomingFilteredEmpty ? (
                               <Button
-                                variant="secondary"
+                                variant="primary"
                                 size="sm"
                                 onClick={handleClearFilters}
                                 className="min-h-10"
                               >
                                 Clear filters
                               </Button>
-                            ) : undefined
+                            ) : (
+                              <Button
+                                variant="primary"
+                                size="sm"
+                                onClick={() => setBrowseOpen(true)}
+                                className="min-h-10"
+                              >
+                                Browse communities
+                              </Button>
+                            )
+                          }
+                          secondaryAction={
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              onClick={() => jumpToSection('past')}
+                              className="min-h-10"
+                            >
+                              View past events
+                            </Button>
                           }
                           className="mx-4 mt-5 md:mx-6"
                         />
@@ -1553,7 +1631,10 @@ export function FollowingPage({
                         </h2>
                         <div className="space-y-3 px-4 md:px-6">
                           {visiblePastItems.map((entry, idx) =>
-                            renderAnnouncementRow(entry, idx),
+                            renderAnnouncementRow(entry, {
+                              staggerIndex: idx,
+                              isPast: true,
+                            }),
                           )}
                           {remainingPastCount > 0 ? (
                             <div ref={pastSentinelRef} aria-hidden="true">
@@ -1754,6 +1835,9 @@ export function FollowingPage({
         followedFeedUrls={followedFeedUrls}
         pendingFeedUrl={pendingFollowUrl}
         loading={directoryQuery.isPending}
+        error={directoryErrorMessage}
+        onRetry={() => void directoryQuery.refetch()}
+        retrying={directoryQuery.isFetching}
         onFollow={(entry) => void handleFollowSuggested(entry)}
         onFollowAll={(entries) => void handleFollowStarterPack(entries)}
         isFollowingAll={followStarterPackMutation.isPending}

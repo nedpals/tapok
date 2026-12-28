@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type SyntheticEvent } from 'react';
 import type { OpenAjangEvent } from '@openajang/core';
 import { Globe, MapPin } from 'lucide-react';
 import { isSafeHttpUrl } from '@/lib/format';
@@ -8,6 +8,31 @@ export interface EventCoverHeroProps {
   event: OpenAjangEvent;
   size?: 'page' | 'sheet';
   className?: string;
+}
+
+type CoverOrientation = 'square' | 'landscape' | 'portrait';
+
+function getMetadataAspectRatio(event: OpenAjangEvent): number | null {
+  const width = event.image?.width;
+  const height = event.image?.height;
+  if (
+    typeof width === 'number' &&
+    typeof height === 'number' &&
+    Number.isFinite(width) &&
+    Number.isFinite(height) &&
+    width > 0 &&
+    height > 0
+  ) {
+    return width / height;
+  }
+  return null;
+}
+
+function classifyOrientation(ratio: number | null): CoverOrientation {
+  if (ratio === null) return 'square';
+  if (ratio > 1.25) return 'landscape';
+  if (ratio < 0.8) return 'portrait';
+  return 'square';
 }
 
 function getAttendanceModeLabel(mode: string): string {
@@ -27,19 +52,84 @@ export function EventCoverHero({
   className,
 }: EventCoverHeroProps) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const [measuredRatio, setMeasuredRatio] = useState<{
+    url: string;
+    ratio: number;
+  } | null>(null);
 
   const coverUrl =
     isSafeHttpUrl(event.image?.url) && failedUrl !== event.image.url
       ? event.image.url
       : null;
 
+  const effectiveRatio =
+    coverUrl && measuredRatio?.url === coverUrl
+      ? measuredRatio.ratio
+      : getMetadataAspectRatio(event);
+  const orientation = classifyOrientation(effectiveRatio);
+
+  const handleImageLoad = (e: SyntheticEvent<HTMLImageElement>) => {
+    if (!coverUrl) return;
+    const { naturalWidth, naturalHeight } = e.currentTarget;
+    if (naturalWidth > 0 && naturalHeight > 0) {
+      const ratio = naturalWidth / naturalHeight;
+      setMeasuredRatio((prev) =>
+        prev && prev.url === coverUrl && Math.abs(prev.ratio - ratio) < 0.01
+          ? prev
+          : { url: coverUrl, ratio },
+      );
+    }
+  };
+
   const attendanceModeLabel = getAttendanceModeLabel(event.location.type);
   const frameSizeClass =
     size === 'sheet'
       ? 'mx-auto max-w-[180px]'
       : 'mx-auto max-w-[280px] md:mx-0 md:max-w-[260px]';
+  const landscapeSizeClass =
+    size === 'sheet'
+      ? 'mx-auto max-w-[360px]'
+      : 'mx-auto max-w-full md:mx-0 md:max-w-[260px]';
 
   if (coverUrl) {
+    if (orientation === 'landscape' || orientation === 'portrait') {
+      const isLandscape = orientation === 'landscape';
+      const aspectStyle =
+        isLandscape && effectiveRatio !== null
+          ? {
+              aspectRatio: String(
+                Number(Math.min(effectiveRatio, 16 / 9).toFixed(4)),
+              ),
+            }
+          : undefined;
+
+      return (
+        <figure
+          data-cover-layout={orientation}
+          style={aspectStyle}
+          className={cn(
+            'relative w-full overflow-hidden rounded-2xl border border-line bg-subtle shadow-[var(--shadow-card)]',
+            isLandscape ? landscapeSizeClass : cn('aspect-[4/5]', frameSizeClass),
+            className,
+          )}
+        >
+          <img
+            src={coverUrl}
+            alt=""
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 size-full scale-110 object-cover opacity-35 blur-xl dark:opacity-25"
+          />
+          <img
+            src={coverUrl}
+            alt={event.image?.alt ?? ''}
+            onLoad={handleImageLoad}
+            onError={() => setFailedUrl(coverUrl)}
+            className="relative z-10 size-full object-contain"
+          />
+        </figure>
+      );
+    }
+
     return (
       <figure
         data-cover-layout="square"
@@ -52,6 +142,7 @@ export function EventCoverHero({
         <img
           src={coverUrl}
           alt={event.image?.alt ?? ''}
+          onLoad={handleImageLoad}
           onError={() => setFailedUrl(coverUrl)}
           className="size-full object-cover"
         />

@@ -10,6 +10,7 @@ export interface EventStatusBadgeOptions {
   removedLabel?: string;
   includeRescheduled?: boolean;
   includeOngoing?: boolean;
+  includeEnded?: boolean;
 }
 
 export function getEventStatusBadge(
@@ -18,6 +19,7 @@ export function getEventStatusBadge(
     removedLabel = 'Removed',
     includeRescheduled = true,
     includeOngoing = true,
+    includeEnded = true,
   }: EventStatusBadgeOptions = {},
 ): EventStatusBadge | null {
   if (model.record.conflict !== null) {
@@ -40,6 +42,9 @@ export function getEventStatusBadge(
   }
   if (includeOngoing && model.bucket === 'ongoing') {
     return { label: 'Happening now', tone: 'positive' };
+  }
+  if (includeEnded && model.isEnded) {
+    return { label: 'Ended', tone: 'neutral' };
   }
   return null;
 }

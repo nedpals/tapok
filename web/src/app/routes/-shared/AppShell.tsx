@@ -256,7 +256,7 @@ export function AppShell({
         {!isSubPage ? (
           <header className="sticky top-0 z-30 h-14 shrink-0 border-b border-line bg-canvas/90 backdrop-blur-md">
             <HeaderRibbon />
-            <div className="mx-auto flex h-full w-full items-center justify-between gap-2 px-4 md:max-w-[760px] md:gap-3 md:px-6">
+            <div className="mx-auto flex h-full w-full items-center justify-between gap-1.5 px-4 sm:gap-2 md:max-w-[760px] md:gap-3 md:px-6">
               <Link
                 to="/"
                 className="flex shrink-0 items-center gap-2.5 rounded-[var(--radius-control)] py-1 pr-1 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
@@ -275,25 +275,40 @@ export function AppShell({
                 />
               ) : null}
 
-              <div className="flex shrink-0 items-center gap-2">
+              <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
                 {!isOnline ? <OfflineBadge /> : null}
 
                 {isDesktop ? (
                   <Button
-                    variant="primary"
+                    variant="secondary"
                     size="sm"
                     shape="pill"
                     onClick={handleOpenAddSheet}
                     className="hidden shrink-0 whitespace-nowrap md:inline-flex"
                   >
                     <Plus
-                      className="size-4"
+                      className="size-4 text-ink-muted"
                       strokeWidth={2.25}
                       aria-hidden="true"
                     />
                     <span>Add link</span>
                   </Button>
-                ) : null}
+                ) : (
+                  <Button
+                    variant="secondary"
+                    size="icon"
+                    shape="pill"
+                    onClick={handleOpenAddSheet}
+                    aria-label="Add link"
+                    className="text-ink-muted hover:text-ink md:hidden"
+                  >
+                    <Plus
+                      className="size-5"
+                      strokeWidth={2.25}
+                      aria-hidden="true"
+                    />
+                  </Button>
+                )}
 
                 {showRefreshButton ? (
                   <Button
@@ -350,21 +365,12 @@ export function AppShell({
             className="pointer-events-none fixed inset-x-0 bottom-0 z-20 mx-auto h-24 w-full max-w-[460px] bg-gradient-to-t from-ground via-ground/85 to-transparent md:hidden"
           />
           <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] md:hidden">
-            <div className="mx-auto flex w-full max-w-[428px] items-center justify-between gap-2.5">
+            <div className="mx-auto flex w-full max-w-[300px] items-center justify-center">
               <PrimaryNav
                 activeRoute={activeRoute}
                 unreadUpdatesCount={unreadUpdatesCount}
                 variant="dock"
               />
-
-              <button
-                type="button"
-                onClick={handleOpenAddSheet}
-                aria-label="Add link"
-                className="tapok-clay-primary pointer-events-auto inline-flex size-12 shrink-0 cursor-pointer items-center justify-center rounded-full text-accent-ink shadow-[var(--shadow-overlay)] transition-[background,box-shadow,color,border-color,transform] duration-[var(--dur-press)] ease-[var(--ease-out-expo)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-              >
-                <Plus className="size-5" aria-hidden="true" />
-              </button>
             </div>
           </div>
         </>

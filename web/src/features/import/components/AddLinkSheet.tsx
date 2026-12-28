@@ -32,6 +32,7 @@ import {
   useToastManager,
 } from '@/ui';
 import type { AddUrlDialogFeedPreview } from '../addUrlState';
+import { formatFeedEntrySummary } from '../formatFeedEntrySummary';
 import {
   createInitialInspectorState,
   inspectorReducer,
@@ -387,7 +388,7 @@ export function AddLinkSheet({
                         <ListingRow
                           variant="entry"
                           title={entry.title ?? 'Untitled event'}
-                          summary={entry.summary ?? null}
+                          summary={formatFeedEntrySummary(entry.summary)}
                           meta={`Updated ${formatShortDate(entry.updated)}`}
                           onOpen={
                             entryUrl

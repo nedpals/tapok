@@ -331,6 +331,32 @@ export function formatCompactTimeLead(event: OpenAjangEvent): string {
   }).format(shifted);
 }
 
+function getCalendarYear(
+  date: Date,
+  timeZone?: string,
+  fixedOffsetMinutes?: number | null
+): number | null {
+  if (Number.isNaN(date.getTime())) return null;
+  if (timeZone) {
+    try {
+      const year = Number(
+        new Intl.DateTimeFormat('en-US', {
+          timeZone,
+          year: 'numeric'
+        }).format(date)
+      );
+      if (Number.isFinite(year)) return year;
+    } catch {
+      // Fall through to fixed offset or local calendar year.
+    }
+  }
+  if (fixedOffsetMinutes !== null && fixedOffsetMinutes !== undefined) {
+    const shifted = new Date(date.getTime() + fixedOffsetMinutes * 60000);
+    return shifted.getUTCFullYear();
+  }
+  return date.getFullYear();
+}
+
 function formatCompactMonthDay(value: string): string {
   const parts = parseDateOnlyParts(value);
   if (!parts) return value;
@@ -343,29 +369,45 @@ function formatCompactMonthDay(value: string): string {
 }
 
 /**
- * Formats a compact weekday, date, and start-time lead for floating cards
- * (e.g. "Thu, Mar 18 · 6:00 PM" or "Jun 12 to 13 · Time TBA").
+ * Formats a compact date and start-time lead for floating cards.
+ * Same-year events omit the year (e.g. "Thu, Mar 18 · 6:00 PM" or
+ * "Jun 12 to 13 · Time TBA"). Cross-year events include the year
+ * (e.g. "Sep 7, 2024 · 6:00 PM" or "Jun 12 to 13, 2024 · Time TBA").
  */
-export function formatCompactDateTimeLead(event: OpenAjangEvent): string {
+export function formatCompactDateTimeLead(
+  event: OpenAjangEvent,
+  now: Date | number = Date.now()
+): string {
   if (!event.starts_at) {
     return 'Time TBA';
   }
 
+  const nowDate = now instanceof Date ? now : new Date(now);
+
   if (DATE_ONLY_RE.test(event.starts_at)) {
     const startParts = parseDateOnlyParts(event.starts_at)!;
     const startLabel = formatCompactMonthDay(event.starts_at);
+    const nowYear = getCalendarYear(nowDate, event.time_zone, null);
+    const showYear = nowYear !== null && startParts.year !== nowYear;
+
     if (
       typeof event.ends_at === 'string' &&
       DATE_ONLY_RE.test(event.ends_at) &&
       event.ends_at !== event.starts_at
     ) {
       const endParts = parseDateOnlyParts(event.ends_at)!;
-      if (startParts.year === endParts.year && startParts.month === endParts.month) {
-        return `${startLabel} to ${endParts.day} · Time TBA`;
+      if (startParts.year !== endParts.year) {
+        return `${startLabel}, ${startParts.year} to ${formatCompactMonthDay(event.ends_at)}, ${endParts.year} · Time TBA`;
       }
-      return `${startLabel} to ${formatCompactMonthDay(event.ends_at)} · Time TBA`;
+      const yearSuffix = showYear ? `, ${startParts.year}` : '';
+      if (startParts.month === endParts.month) {
+        return `${startLabel} to ${endParts.day}${yearSuffix} · Time TBA`;
+      }
+      return `${startLabel} to ${formatCompactMonthDay(event.ends_at)}${yearSuffix} · Time TBA`;
     }
-    return `${startLabel} · Time TBA`;
+    return showYear
+      ? `${startLabel}, ${startParts.year} · Time TBA`
+      : `${startLabel} · Time TBA`;
   }
 
   const startDate = new Date(event.starts_at);
@@ -373,13 +415,21 @@ export function formatCompactDateTimeLead(event: OpenAjangEvent): string {
     return 'Time TBA';
   }
 
+  const encodedOffset = getOffsetMinutesFromStamp(event.starts_at);
+  const eventYear = getCalendarYear(startDate, event.time_zone, encodedOffset);
+  const nowYear = getCalendarYear(nowDate, event.time_zone, encodedOffset);
+  const showYear =
+    eventYear !== null && nowYear !== null && eventYear !== nowYear;
+
+  const dateFormatOptions: Intl.DateTimeFormatOptions = showYear
+    ? { month: 'short', day: 'numeric', year: 'numeric' }
+    : { weekday: 'short', month: 'short', day: 'numeric' };
+
   if (event.time_zone) {
     try {
       const dateLabel = new Intl.DateTimeFormat('en-US', {
         timeZone: event.time_zone,
-        weekday: 'short',
-        month: 'short',
-        day: 'numeric'
+        ...dateFormatOptions
       }).format(startDate);
       const timeLabel = new Intl.DateTimeFormat('en-US', {
         timeZone: event.time_zone,
@@ -392,13 +442,11 @@ export function formatCompactDateTimeLead(event: OpenAjangEvent): string {
     }
   }
 
-  const offset = getOffsetMinutesFromStamp(event.starts_at) ?? 0;
+  const offset = encodedOffset ?? 0;
   const shifted = new Date(startDate.getTime() + offset * 60000);
   const dateLabel = new Intl.DateTimeFormat('en-US', {
     timeZone: 'UTC',
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric'
+    ...dateFormatOptions
   }).format(shifted);
   const timeLabel = new Intl.DateTimeFormat('en-US', {
     timeZone: 'UTC',
@@ -858,6 +906,7 @@ export function buildEventDisplayModel(
     isPostponed: record.event.status === 'postponed',
     isCancelled: record.event.status === 'cancelled',
     isRescheduled: record.event.status === 'rescheduled',
+    isEnded: record.event.status === 'completed' || timing === 'ended',
     sourceHost: getHost(record.sourceBinding.documentUrl),
     disclosedProvenance: parseEventProvenanceExtension(record.event)
   };

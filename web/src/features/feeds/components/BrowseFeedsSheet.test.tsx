@@ -113,4 +113,24 @@ describe('CommunityDirectoryList', () => {
     expect(within(items[2]).getByText('Bridged from GDG')).toBeTruthy();
     expect(within(items[2]).queryByText('thirdparty-host.example')).toBeNull();
   });
+
+  it('renders a retry StateCard when directory loading fails with no cached feeds', () => {
+    const onRetry = vi.fn();
+
+    render(
+      <CommunityDirectoryList
+        feeds={[]}
+        followedFeedUrls={new Set()}
+        error="Directory request failed"
+        onRetry={onRetry}
+        onFollow={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole('alert')).toBeTruthy();
+    expect(screen.getByText('Could not load communities')).toBeTruthy();
+    expect(screen.getByText('Directory request failed')).toBeTruthy();
+    screen.getByRole('button', { name: 'Retry' }).click();
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
 });

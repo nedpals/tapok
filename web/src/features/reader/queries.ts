@@ -14,6 +14,8 @@ import type {
 import {
   fetchCommunityDirectory,
   getBuiltInDirectoryManifest,
+  hasConfiguredDirectoryUrl,
+  readCachedDirectoryManifest,
   type DirectoryManifestV1,
 } from '@/lib/suggestedFeeds';
 import type { ReaderEngine } from './store';
@@ -57,6 +59,7 @@ export const readerMutationKeys = {
   updateSettings: ['reader', 'mutate', 'updateSettings'] as const,
   importBackup: ['reader', 'mutate', 'importBackup'] as const,
   importOpml: ['reader', 'mutate', 'importOpml'] as const,
+  clearDemoData: ['reader', 'mutate', 'clearDemoData'] as const,
 };
 
 const EVENT_PREVIEW_STALE_TIME_MS = 5 * 60_000;
@@ -356,10 +359,19 @@ export function useEventPreviewQuery(
   });
 }
 
+export function resolveDirectoryPlaceholderData(
+  directoryUrl?: string | null,
+): DirectoryManifestV1 | undefined {
+  if (hasConfiguredDirectoryUrl(directoryUrl)) {
+    return readCachedDirectoryManifest(directoryUrl) ?? undefined;
+  }
+  return getBuiltInDirectoryManifest();
+}
+
 export function useCommunityDirectoryQuery(directoryUrl?: string | null) {
   return useQuery({
     ...directoryQueryOptions(directoryUrl),
-    placeholderData: () => getBuiltInDirectoryManifest(),
+    placeholderData: () => resolveDirectoryPlaceholderData(directoryUrl),
   });
 }
 

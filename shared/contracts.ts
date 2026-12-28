@@ -176,6 +176,7 @@ export interface DiscoverFeedStatus {
 
 export interface DiscoverEventItem {
   eventId: string;
+  entryId?: string;
   resolved: ResolvedEventPayload;
   feedId: string;
   feedUrl: string;
@@ -183,6 +184,7 @@ export interface DiscoverEventItem {
   feedRole: DirectoryFeedRole;
   sourcePlatform?: string;
   isSample: boolean;
+  /** Retained for compatibility with older clients. New responses return an empty array. */
   alsoInFeedTitles: string[];
   entryUpdated: string;
 }

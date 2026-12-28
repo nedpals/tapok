@@ -40,7 +40,7 @@ Tapok ships as an installable PWA with light, dark, and system themes. The v0.1 
 - Built-in scrapers for external event platforms (third-party OpenAjang converters handle bridging)
 - Recommendation algorithms and server-side push notifications
 
-For the technical deep dive (Reader Engine, seams, `same_as` deduplication, provenance handling, and HTTP proxy endpoints), read [reports/architecture.md](./reports/architecture.md). For the visual system, tokens, and component conventions, read [DESIGN.md](./DESIGN.md).
+For the technical deep dive (Reader Engine, seams, feed listings, provenance handling, and HTTP proxy endpoints), read [reports/architecture.md](./reports/architecture.md). For the visual system, tokens, and component conventions, read [DESIGN.md](./DESIGN.md).
 
 ## Quick start
 
@@ -139,6 +139,6 @@ Without a configured directory, Tapok shows the built-in demo directory. Server-
 
 ## Further reading and license
 
-- [reports/architecture.md](./reports/architecture.md): Reader Engine, seams, `same_as` deduplication, provenance handling, and HTTP proxy endpoints.
+- [reports/architecture.md](./reports/architecture.md): Reader Engine, seams, feed listings, provenance handling, and HTTP proxy endpoints.
 - [DESIGN.md](./DESIGN.md): Visual tokens, typography, layout, components, and accessibility guidelines.
 - [LICENSE](./LICENSE): MIT License.

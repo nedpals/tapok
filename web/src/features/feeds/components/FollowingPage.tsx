@@ -65,10 +65,6 @@ import {
 } from '@/ui';
 import type { FeedRole, ResolvedEventPayload } from '@shared/contracts';
 import {
-  deduplicateEventCandidates,
-  type DedupCandidate,
-} from '@shared/dedup';
-import {
   hasDemoDataInSnapshot,
   isDemoEventRecord,
   isDemoFeedRecord,
@@ -96,11 +92,9 @@ interface ResolvedAnnouncement {
   key: string;
   eventId: string;
   feedId: string;
-  feedTitle: string;
   resolved: ResolvedEventPayload;
   feedProvenance: FeedProvenance;
   model: EventDisplayModel;
-  alsoInFeedTitles: string[];
   isSample: boolean;
   startMs: number;
   hasValidStart: boolean;
@@ -127,14 +121,6 @@ const DATE_ONLY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const OFFSET_RE = /(Z|([+-])(\d{2}):(\d{2}))$/i;
 const MS_PER_DAY = 86_400_000;
 const PAST_PAGE_SIZE = 20;
-
-function getRolePriority(role: DirectoryFeedRole | FeedRole): number {
-  if (role === 'publisher') return 0;
-  if (role === 'community') return 1;
-  if (role === 'directory') return 2;
-  if (role === 'converter') return 3;
-  return 4;
-}
 
 function toFeedRole(role: DirectoryFeedRole): FeedRole {
   if (role === 'publisher') return 'publisher';
@@ -279,38 +265,6 @@ function compareStartDesc(a: ResolvedAnnouncement, b: ResolvedAnnouncement): num
   return a.eventId.localeCompare(b.eventId);
 }
 
-function compareStrings(a: string, b: string): number {
-  const lowerA = a.toLowerCase();
-  const lowerB = b.toLowerCase();
-  if (lowerA < lowerB) return -1;
-  if (lowerA > lowerB) return 1;
-  if (a < b) return -1;
-  if (a > b) return 1;
-  return 0;
-}
-
-function compareCandidatePriority(
-  a: {
-    feed: SubscribedFeedRecord;
-    item: FeedEntryRecord;
-    effectiveRole: DirectoryFeedRole | FeedRole;
-  },
-  b: {
-    feed: SubscribedFeedRecord;
-    item: FeedEntryRecord;
-    effectiveRole: DirectoryFeedRole | FeedRole;
-  },
-): number {
-  const roleDiff =
-    getRolePriority(a.effectiveRole) - getRolePriority(b.effectiveRole);
-  if (roleDiff !== 0) return roleDiff;
-  const titleDiff = compareStrings(a.feed.title, b.feed.title);
-  if (titleDiff !== 0) return titleDiff;
-  const feedDiff = compareStrings(a.feed.feedId, b.feed.feedId);
-  if (feedDiff !== 0) return feedDiff;
-  return compareStrings(a.item.entry.id ?? '', b.item.entry.id ?? '');
-}
-
 function TimelineSkeleton({ label }: { label: string }) {
   return (
     <div
@@ -448,7 +402,7 @@ export function FollowingPage({
   // Build community list and event counts for the active view.
   const followingFeedStats = useMemo(() => {
     const counts = new Map<string, number>();
-    const uniqueEventIds = new Set<string>();
+    let total = 0;
     for (const feed of snapshot.feeds) {
       let resolvedCount = 0;
       for (const item of feed.entries) {
@@ -459,25 +413,13 @@ export function FollowingPage({
           item.resolvedProvenance
         ) {
           resolvedCount += 1;
-          const model = buildPreviewDisplayModel(
-            {
-              event: item.resolvedEvent,
-              provenance: item.resolvedProvenance,
-              ...(item.sourceRelationship
-                ? { sourceRelationship: item.sourceRelationship }
-                : {}),
-              relationshipWarnings: item.relationshipWarnings,
-              validationWarnings: item.validationWarnings,
-            },
-            now,
-          );
-          uniqueEventIds.add(model.record.id);
         }
       }
       counts.set(feed.feedId, resolvedCount);
+      total += resolvedCount;
     }
-    return { counts, total: uniqueEventIds.size };
-  }, [snapshot.feeds, now]);
+    return { counts, total };
+  }, [snapshot.feeds]);
 
   const discoverFeedStats = useMemo(() => {
     const counts = new Map<string, number>();
@@ -552,7 +494,7 @@ export function FollowingPage({
         feedRole: toFeedRole(item.feedRole),
         directoryRole: item.feedRole,
         ...(item.sourcePlatform ? { sourcePlatform: item.sourcePlatform } : {}),
-        entryId: item.eventId,
+        entryId: item.entryId ?? item.eventId,
         entryUpdated: item.entryUpdated,
         discoveredAt: discoverData.fetchedAt,
       };
@@ -566,14 +508,12 @@ export function FollowingPage({
       );
 
       return {
-        key: `discover:${item.feedId}:${item.eventId}`,
+        key: JSON.stringify([item.feedId, item.entryId ?? item.eventId]),
         eventId: model.record.id,
         feedId: item.feedId,
-        feedTitle: item.feedTitle,
         resolved: item.resolved,
         feedProvenance,
         model,
-        alsoInFeedTitles: item.alsoInFeedTitles,
         isSample: item.isSample,
         startMs,
         hasValidStart,
@@ -593,16 +533,7 @@ export function FollowingPage({
         ? snapshot.feeds
         : snapshot.feeds.filter((feed) => feed.feedId === selectedFeedId);
 
-    type FollowingCandidate = {
-      key: string;
-      feed: SubscribedFeedRecord;
-      item: FeedEntryRecord;
-      resolved: ResolvedEventPayload;
-      model: EventDisplayModel;
-      effectiveRole: DirectoryFeedRole | FeedRole;
-    };
-
-    const candidates: DedupCandidate<FollowingCandidate>[] = [];
+    const listings: ResolvedAnnouncement[] = [];
     const warningList: WarningAnnouncement[] = [];
     const errorList: Array<{ feedId: string; title: string; error: string }> =
       [];
@@ -616,95 +547,73 @@ export function FollowingPage({
         });
       }
       const dirEntry = findDirectoryEntryForFeed(feed, directoryByFeedUrl);
-      const effectiveRole: DirectoryFeedRole | FeedRole =
-        dirEntry?.role ?? feed.role;
+      const isSample = isDemoFeedRecord(feed, dirEntry);
+
       for (const item of feed.entries) {
         const state = classifyFeedEntryState(item);
-        const key = `${feed.feedId}:${item.entry.id}`;
+        const key = JSON.stringify([
+          feed.feedId,
+          item.entry.id ?? item.entry.index,
+        ]);
         if (
-          state.kind === 'resolved' &&
-          item.resolvedEvent &&
-          item.resolvedProvenance
+          state.kind !== 'resolved' ||
+          !item.resolvedEvent ||
+          !item.resolvedProvenance
         ) {
-          const resolved: ResolvedEventPayload = {
-            event: item.resolvedEvent,
-            provenance: item.resolvedProvenance,
-            ...(item.sourceRelationship
-              ? { sourceRelationship: item.sourceRelationship }
-              : {}),
-            relationshipWarnings: item.relationshipWarnings,
-            validationWarnings: item.validationWarnings,
-          };
-          const model = buildPreviewDisplayModel(resolved, now);
-          candidates.push({
-            value: { key, feed, item, resolved, model, effectiveRole },
-            eventId: model.record.id,
-            url: model.record.event.url,
-            sameAs: model.record.event.same_as,
-            feedTitle: feed.title,
-          });
-        } else {
           warningList.push({ key, feed, item, state });
+          continue;
         }
+
+        const resolved: ResolvedEventPayload = {
+          event: item.resolvedEvent,
+          provenance: item.resolvedProvenance,
+          ...(item.sourceRelationship
+            ? { sourceRelationship: item.sourceRelationship }
+            : {}),
+          relationshipWarnings: item.relationshipWarnings,
+          validationWarnings: item.validationWarnings,
+        };
+        const feedProvenance: FeedProvenance = {
+          feedId: feed.feedId,
+          feedUrl: feed.feedUrl,
+          feedTitle: feed.title,
+          feedRole: feed.role,
+          ...(dirEntry ? { directoryRole: dirEntry.role } : {}),
+          ...(dirEntry?.sourcePlatform
+            ? { sourcePlatform: dirEntry.sourcePlatform }
+            : {}),
+          entryId: item.entry.id ?? '',
+          entryIdStatus: item.entry.idStatus,
+          entryUpdated: item.entry.updated ?? now.toISOString(),
+          discoveredAt: now.toISOString(),
+        };
+        const model = buildPreviewDisplayModel(resolved, now, feedProvenance);
+        const startMs = Date.parse(model.record.event.starts_at);
+        const hasValidStart = Number.isFinite(startMs);
+        const { displayDayMs, nowDayMs } = getEventDayWindow(
+          model.record.event.starts_at,
+          model.record.event.time_zone,
+          now,
+        );
+
+        listings.push({
+          key,
+          eventId: model.record.id,
+          feedId: feed.feedId,
+          resolved,
+          feedProvenance,
+          model,
+          isSample,
+          startMs,
+          hasValidStart,
+          displayDayMs,
+          nowDayMs,
+        });
       }
     }
 
-    const dedupedGroups = deduplicateEventCandidates(candidates, {
-      comparePriority: compareCandidatePriority,
-    });
-    const dedupedList: ResolvedAnnouncement[] = [];
-    for (const group of dedupedGroups) {
-      const primary = group.winner;
-      const dirEntry = findDirectoryEntryForFeed(
-        primary.feed,
-        directoryByFeedUrl,
-      );
-      const feedProvenance: FeedProvenance = {
-        feedId: primary.feed.feedId,
-        feedUrl: primary.feed.feedUrl,
-        feedTitle: primary.feed.title,
-        feedRole: primary.feed.role,
-        ...(dirEntry ? { directoryRole: dirEntry.role } : {}),
-        ...(dirEntry?.sourcePlatform
-          ? { sourcePlatform: dirEntry.sourcePlatform }
-          : {}),
-        entryId: primary.item.entry.id ?? '',
-        entryIdStatus: primary.item.entry.idStatus,
-        entryUpdated: primary.item.entry.updated ?? now.toISOString(),
-        discoveredAt: now.toISOString(),
-      };
-      const model = buildPreviewDisplayModel(
-        primary.resolved,
-        now,
-        feedProvenance,
-      );
-      const startMs = Date.parse(model.record.event.starts_at);
-      const hasValidStart = Number.isFinite(startMs);
-      const { displayDayMs, nowDayMs } = getEventDayWindow(
-        model.record.event.starts_at,
-        model.record.event.time_zone,
-        now,
-      );
-
-      dedupedList.push({
-        key: primary.key,
-        eventId: model.record.id,
-        feedId: primary.feed.feedId,
-        feedTitle: primary.feed.title,
-        resolved: primary.resolved,
-        feedProvenance,
-        model,
-        alsoInFeedTitles: group.alsoInFeedTitles,
-        isSample: isDemoFeedRecord(primary.feed, dirEntry),
-        startMs,
-        hasValidStart,
-        displayDayMs,
-        nowDayMs,
-      });
-    }
-
     return {
-      followingAnnouncements: dedupedList,
+      followingAnnouncements: listings,
       warnings: warningList,
       feedErrors: errorList,
     };
@@ -1070,7 +979,7 @@ export function FollowingPage({
         : snapshot.feeds.length,
     activeGroupCount: activeGroups.length,
     pastCount: pastCancelledItems.length,
-    totalUniqueEvents: activeFeedTotal,
+    totalListings: activeFeedTotal,
     hasAnyFilter,
     hasWarningsOrErrors:
       activeView === 'discover'
@@ -1142,11 +1051,6 @@ export function FollowingPage({
         model={entry.model}
         index={options?.staggerIndex}
         onOpen={() => handleOpenEntryPreview(entry)}
-        secondaryMeta={
-          entry.alsoInFeedTitles.length > 0
-            ? `Also in ${entry.alsoInFeedTitles.join(', ')}`
-            : null
-        }
         footerAction={footerAction}
       />
     );

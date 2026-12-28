@@ -222,7 +222,7 @@ export function findDiscoverEventPreview(
       feedRole: toFeedRoleFromDirectoryRole(match.feedRole),
       directoryRole: match.feedRole,
       ...(match.sourcePlatform ? { sourcePlatform: match.sourcePlatform } : {}),
-      entryId: match.eventId,
+      entryId: match.entryId ?? match.eventId,
       entryUpdated: match.entryUpdated,
       discoveredAt: discoverData.fetchedAt,
     },

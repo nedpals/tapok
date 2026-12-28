@@ -253,11 +253,11 @@ describe('Tapok discovery service', () => {
     expect(c.events).toHaveLength(1);
   });
 
-  it('deduplicates by eventId preferring native publisher over converter/directory/community', async () => {
+  it('keeps an event with the same ID in every publishing feed', async () => {
     const sharedEvent = makeEvent({ id: 'urn:example:shared', title: 'Shared Summit' });
     const manifest: DirectoryManifestV1 = {
       version: 1,
-      title: 'Dedup Dir',
+      title: 'Shared events directory',
       updated_at: '2027-04-01T00:00:00Z',
       feeds: [
         {
@@ -335,17 +335,17 @@ describe('Tapok discovery service', () => {
     });
 
     const result = await service.discover();
-    expect(result.events).toHaveLength(1);
-    expect(result.events[0].feedId).toBe('native-feed');
-    expect(result.events[0].feedRole).toBe('publisher');
-    expect(result.events[0].alsoInFeedTitles).toEqual([
-      'Alpha Community',
-      'City Directory',
-      'Meetup Bridge'
-    ]);
+    expect(result.events).toHaveLength(manifest.feeds.length);
+    for (const feed of result.feeds) {
+      const listings = result.events.filter((event) => event.feedId === feed.feedId);
+      expect(feed.eventCount).toBe(1);
+      expect(listings).toEqual([
+        expect.objectContaining({ eventId: sharedEvent.id, feedRole: feed.role })
+      ]);
+    }
   });
 
-  it('reconciles cross-linked events via same_as preferring native publisher over bridged feed', async () => {
+  it('keeps both native and bridged listings when the events are cross-linked via same_as', async () => {
     const nativeEvent = makeEvent({
       id: 'urn:webdavao:event:sept-2027',
       url: 'https://webdavao.org/events/sept-2027/',
@@ -433,11 +433,11 @@ describe('Tapok discovery service', () => {
     });
 
     const result = await service.discover();
-    expect(result.events).toHaveLength(1);
-    expect(result.events[0].feedId).toBe('webdavao-native');
-    expect(result.events[0].feedRole).toBe('publisher');
-    expect(result.events[0].eventId).toBe('urn:webdavao:event:sept-2027');
-    expect(result.events[0].alsoInFeedTitles).toEqual(['Luma Bridge']);
+    expect(result.events).toHaveLength(2);
+    expect(result.events).toEqual(expect.arrayContaining([
+      expect.objectContaining({ feedId: 'luma-feed', eventId: bridgedLumaEvent.id }),
+      expect.objectContaining({ feedId: 'webdavao-native', eventId: nativeEvent.id })
+    ]));
   });
 
   it('keeps distinct co-hosted Meetup listings separate when they have no same_as link', async () => {

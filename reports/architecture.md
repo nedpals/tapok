@@ -27,7 +27,7 @@ The [Reader Engine](../web/src/features/reader/store.ts) owns local writes, cond
 | Following | The [reader](../web/src/features/reader/store.ts) persists subscribed feeds and their resolved entries, and [FollowingPage](../web/src/features/feeds/components/FollowingPage.tsx) builds the timeline from them. |
 | My Events | The reader persists saved records keyed by the effective OpenAjang event ID. The UI reads those records from the local snapshot. |
 
-Both All Davao and Following use [shared deduplication](../shared/dedup.ts). It groups exact event IDs and transitively reconciles explicit HTTP(S) `same_as` links against other `same_as` links, declared URLs, and URL-shaped event IDs. A match requires an ID or protocol link, so co-hosted events with similar titles, times, or venues can remain separate. Each view supplies its own tie-breaker. Publisher entries take precedence over community, directory, and converter entries. Distinct titles from other matching feeds remain available as attribution.
+All Davao and Following show each resolved listing in its source feed. If multiple feeds publish the same event ID or link their event pages through `same_as`, each listing remains visible under its own community filter. My Events continues to use the effective event ID as the saved record key.
 
 ## Saved event continuity
 
@@ -55,5 +55,4 @@ The server discovery module uses the built-in directory when its manifest URL is
 
 - Reader refresh, persistence, and source continuity → [store.test.ts](../web/src/features/reader/store.test.ts)
 - Proxy retrieval and directory aggregation → [retrieval.test.ts](../server/retrieval.test.ts) and [discover.test.ts](../server/discover.test.ts)
-- Canonical identity and cross-links → [dedup.test.ts](../shared/dedup.test.ts)
 - Routes, listing behavior, and event screens → [app.test.tsx](../web/src/app/app.test.tsx)

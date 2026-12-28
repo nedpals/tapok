@@ -23,6 +23,10 @@ function SavedRouteComponent() {
   const search = Route.useSearch();
   const navigate = useNavigate();
 
+  const closePreview = () => {
+    void navigate({ to: '/saved', replace: true, resetScroll: false, search: {} });
+  };
+
   return (
     <AppShell
       activeRoute="saved"
@@ -35,6 +39,7 @@ function SavedRouteComponent() {
         onOpenSavedEvent={(eventId) => {
           void navigate({
             to: '/saved',
+            resetScroll: false,
             search: { previewId: eventId },
             mask: {
               to: '/event',
@@ -54,7 +59,7 @@ function SavedRouteComponent() {
         eventUrl={search.previewUrl ?? null}
         onOpenChange={(open) => {
           if (!open) {
-            void navigate({ to: '/saved', replace: true, search: {} });
+            closePreview();
           }
         }}
         onExpandFullPage={(target) => {
@@ -63,9 +68,7 @@ function SavedRouteComponent() {
             search: { id: target.id, url: target.url, from: 'saved' },
           });
         }}
-        onUnsaved={() => {
-          void navigate({ to: '/saved', replace: true, search: {} });
-        }}
+        onUnsaved={closePreview}
       />
     </AppShell>
   );

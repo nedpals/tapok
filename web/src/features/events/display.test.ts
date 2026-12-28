@@ -13,6 +13,7 @@ import {
   formatTicketPrice,
   formatViewerLocalTime,
 } from './display';
+import { getEventStatusBadge } from './eventStatus';
 
 function makeEvent(overrides: Partial<OpenAjangEvent> = {}): OpenAjangEvent {
   return {
@@ -176,6 +177,44 @@ describe('buildPreviewDisplayModel', () => {
     expect(model.dateDisplay.dateStub.month).toBe('NOV');
     expect(model.dateDisplay.dateStub.day).toBe('14');
     expect(model.locationDisplay.summary).toBe('Coffee Spot');
+    expect(model.isEnded).toBe(false);
+  });
+
+  it('sets isEnded true when timing is ended or status is completed', () => {
+    const pastModel = buildPreviewDisplayModel(
+      makeResolved(),
+      new Date('2026-11-15T10:00:00+08:00'),
+    );
+    expect(pastModel.timing).toBe('ended');
+    expect(pastModel.isEnded).toBe(true);
+    expect(getEventStatusBadge(pastModel)).toEqual({
+      label: 'Ended',
+      tone: 'neutral',
+    });
+    expect(getEventStatusBadge(pastModel, { includeEnded: false })).toBeNull();
+
+    const completedModel = buildPreviewDisplayModel(
+      makeResolved({
+        event: makeEvent({ status: 'completed' }),
+      }),
+      new Date('2026-11-10T10:00:00+08:00'),
+    );
+    expect(completedModel.isEnded).toBe(true);
+    expect(getEventStatusBadge(completedModel)).toEqual({
+      label: 'Ended',
+      tone: 'neutral',
+    });
+
+    const cancelledPastModel = buildPreviewDisplayModel(
+      makeResolved({
+        event: makeEvent({ status: 'cancelled' }),
+      }),
+      new Date('2026-11-15T10:00:00+08:00'),
+    );
+    expect(getEventStatusBadge(cancelledPastModel)).toEqual({
+      label: 'Cancelled',
+      tone: 'danger',
+    });
   });
 
   it('marks preview as unverified_source when relationship warnings exist', () => {
@@ -370,12 +409,35 @@ describe('formatCompactTimeLead', () => {
 });
 
 describe('formatCompactDateTimeLead', () => {
-  it('formats timed single-day events with compact weekday, month, day, and start time', () => {
+  const nowIn2026 = new Date('2026-04-15T10:00:00+08:00');
+  const nowIn2027 = new Date('2027-01-15T10:00:00+08:00');
+
+  it('formats same-year timed single-day events with weekday, month, day, and start time', () => {
     const event = makeEvent({
       starts_at: '2027-03-18T18:00:00+08:00',
       time_zone: 'Asia/Manila',
     });
-    expect(formatCompactDateTimeLead(event)).toBe('Thu, Mar 18 · 6:00 PM');
+    expect(formatCompactDateTimeLead(event, nowIn2027)).toBe('Thu, Mar 18 · 6:00 PM');
+  });
+
+  it('includes the year for cross-year timed events', () => {
+    const historical = makeEvent({
+      starts_at: '2024-09-07T18:00:00+08:00',
+      time_zone: 'Asia/Manila',
+    });
+    expect(formatCompactDateTimeLead(historical, nowIn2026)).toBe('Sep 7, 2024 · 6:00 PM');
+
+    const futureYear = makeEvent({
+      starts_at: '2027-03-18T18:00:00+08:00',
+      time_zone: 'Asia/Manila',
+    });
+    expect(formatCompactDateTimeLead(futureYear, nowIn2026)).toBe('Mar 18, 2027 · 6:00 PM');
+
+    const fixedOffsetPast = makeEvent({
+      starts_at: '2024-09-07T18:00:00+08:00',
+      time_zone: undefined,
+    });
+    expect(formatCompactDateTimeLead(fixedOffsetPast, nowIn2026)).toBe('Sep 7, 2024 · 6:00 PM');
   });
 
   it('formats date-only single-day and multi-day events honestly with Time TBA', () => {
@@ -384,23 +446,34 @@ describe('formatCompactDateTimeLead', () => {
       ends_at: undefined,
       time_zone: 'Asia/Manila',
     });
-    expect(formatCompactDateTimeLead(singleDay)).toBe('Jun 12 · Time TBA');
+    expect(formatCompactDateTimeLead(singleDay, nowIn2027)).toBe('Jun 12 · Time TBA');
+    expect(formatCompactDateTimeLead(singleDay, nowIn2026)).toBe('Jun 12, 2027 · Time TBA');
 
     const multiDaySameMonth = makeEvent({
       starts_at: '2027-06-12',
       ends_at: '2027-06-13',
       time_zone: 'Asia/Manila',
     });
-    expect(formatCompactDateTimeLead(multiDaySameMonth)).toBe('Jun 12 to 13 · Time TBA');
+    expect(formatCompactDateTimeLead(multiDaySameMonth, nowIn2027)).toBe('Jun 12 to 13 · Time TBA');
+    expect(formatCompactDateTimeLead(multiDaySameMonth, nowIn2026)).toBe('Jun 12 to 13, 2027 · Time TBA');
 
     const multiDayCrossMonth = makeEvent({
       starts_at: '2027-06-30',
       ends_at: '2027-07-02',
       time_zone: 'Asia/Manila',
     });
-    expect(formatCompactDateTimeLead(multiDayCrossMonth)).toBe('Jun 30 to Jul 2 · Time TBA');
-    expect(formatCompactDateTimeLead(multiDaySameMonth)).not.toContain('00:00');
-    expect(formatCompactDateTimeLead(multiDaySameMonth)).not.toMatch(/[\u2013\u2014]/);
+    expect(formatCompactDateTimeLead(multiDayCrossMonth, nowIn2027)).toBe('Jun 30 to Jul 2 · Time TBA');
+    expect(formatCompactDateTimeLead(multiDayCrossMonth, nowIn2026)).toBe('Jun 30 to Jul 2, 2027 · Time TBA');
+
+    const multiDayCrossYear = makeEvent({
+      starts_at: '2024-12-31',
+      ends_at: '2025-01-02',
+      time_zone: 'Asia/Manila',
+    });
+    expect(formatCompactDateTimeLead(multiDayCrossYear, nowIn2026)).toBe('Dec 31, 2024 to Jan 2, 2025 · Time TBA');
+
+    expect(formatCompactDateTimeLead(multiDaySameMonth, nowIn2027)).not.toContain('00:00');
+    expect(formatCompactDateTimeLead(multiDaySameMonth, nowIn2027)).not.toMatch(/[\u2013\u2014]/);
   });
 
   it('returns Time TBA for invalid starts', () => {

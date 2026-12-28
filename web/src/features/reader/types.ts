@@ -240,6 +240,7 @@ export interface EventDisplayModel {
   isPostponed: boolean;
   isCancelled: boolean;
   isRescheduled: boolean;
+  isEnded: boolean;
   sourceHost: string;
   disclosedProvenance: ParsedProvenanceExtension | null;
 }

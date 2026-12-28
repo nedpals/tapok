@@ -20,6 +20,12 @@ export interface EventListingRowProps extends ListingRowBaseProps {
   onOpen: () => void;
   /** `timeline` matches Following's day-grouped cards; `agenda` matches My Events rows. */
   layout?: 'agenda' | 'timeline';
+  /** Show compact date + time in timeline rows not grouped under a daily heading (e.g. flat Past lists). */
+  showDate?: boolean;
+  /** Reference clock used to decide whether cross-year dates include the year. */
+  now?: Date | number;
+  /** Shows a quiet mango Demo badge in the lead metadata row. */
+  isDemo?: boolean;
   showSourceHost?: boolean;
   /** Rendered at the right edge of the footer (e.g. Save/Saved). Defaults to a chevron for agenda rows. */
   footerAction?: ReactNode;
@@ -105,6 +111,9 @@ function EventListingRow({
   model,
   onOpen,
   layout = 'agenda',
+  showDate = false,
+  now,
+  isDemo = false,
   showSourceHost = true,
   footerAction,
   secondaryMeta,
@@ -119,14 +128,17 @@ function EventListingRow({
     isRemoved,
   } = model;
   const isTimeline = layout === 'timeline';
-  const muted =
+  const isEnded = model.isEnded && !isCancelled && !isPostponed;
+  const strikethrough =
     dateDisplay.dateStub.muted ||
     isCancelled ||
     isPostponed ||
     (!isTimeline && isRemoved);
+  const muted = strikethrough || isEnded;
   const agendaBadge = isTimeline ? null : getEventStatusBadge(model);
   const showFreePill =
     !muted &&
+    !model.isEnded &&
     model.pricing === 'free' &&
     (isTimeline || agendaBadge === null);
   const isVirtual = locationDisplay.mode === 'virtual';
@@ -137,16 +149,19 @@ function EventListingRow({
   ]
     .filter((part) => Boolean(part && part.trim()))
     .join(' · ');
-  const timeLead = isTimeline
-    ? formatCompactTimeLead(record.event)
-    : formatCompactDateTimeLead(record.event);
-  const leadTone = muted
-    ? isTimeline
-      ? 'text-ink-subtle'
-      : 'text-ink-muted'
-    : model.bucket === 'ongoing'
-      ? 'text-coral-text'
-      : 'text-accent-text';
+  const timeLead =
+    isTimeline && !showDate
+      ? formatCompactTimeLead(record.event)
+      : formatCompactDateTimeLead(record.event, now);
+  const leadTone = isEnded
+    ? 'text-ink-subtle'
+    : strikethrough
+      ? isTimeline
+        ? 'text-ink-subtle'
+        : 'text-ink-muted'
+      : model.bucket === 'ongoing'
+        ? 'text-coral-text'
+        : 'text-accent-text';
 
   const body = (
     <div className="flex items-start gap-3.5">
@@ -177,6 +192,8 @@ function EventListingRow({
               {model.isRescheduled ? (
                 <Badge tone="warning">Rescheduled</Badge>
               ) : null}
+              {isEnded ? <Badge tone="neutral">Ended</Badge> : null}
+              {isDemo ? <Badge tone="mango">Demo</Badge> : null}
             </>
           ) : (
             <>
@@ -184,6 +201,7 @@ function EventListingRow({
                 <Badge tone={agendaBadge.tone}>{agendaBadge.label}</Badge>
               ) : null}
               {showFreePill ? <FreePill /> : null}
+              {isDemo ? <Badge tone="mango">Demo</Badge> : null}
             </>
           )}
         </div>
@@ -191,7 +209,11 @@ function EventListingRow({
         <div
           className={cn(
             'line-clamp-2 text-[17px] font-bold leading-[1.24] tracking-[-0.02em]',
-            muted ? 'text-ink-muted line-through' : 'text-ink',
+            strikethrough
+              ? 'text-ink-muted line-through'
+              : isEnded
+                ? 'text-ink-muted'
+                : 'text-ink',
           )}
         >
           {record.event.title}
@@ -224,8 +246,8 @@ function EventListingRow({
           imageUrl={record.event.image?.url}
           dateStub={dateDisplay.dateStub}
           muted={muted}
-          strikethrough={muted}
-          grayscaleWhenMuted={!isTimeline}
+          strikethrough={strikethrough}
+          grayscaleWhenMuted={!isTimeline || isEnded}
         />
       </div>
     </div>

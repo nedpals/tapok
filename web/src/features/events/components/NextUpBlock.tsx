@@ -14,10 +14,16 @@ import { EventThumbnail } from './EventThumbnail';
 export interface NextUpBlockProps {
   model: EventDisplayModel;
   now: Date;
+  isDemo?: boolean;
   onOpen: () => void;
 }
 
-export function NextUpBlock({ model, now, onOpen }: NextUpBlockProps) {
+export function NextUpBlock({
+  model,
+  now,
+  isDemo = false,
+  onOpen,
+}: NextUpBlockProps) {
   const {
     record,
     actionPolicy,
@@ -80,6 +86,7 @@ export function NextUpBlock({ model, now, onOpen }: NextUpBlockProps) {
               {countdown ? `Next up · ${countdown}` : 'Next up'}
             </Badge>
           )}
+          {isDemo ? <Badge tone="mango">Demo</Badge> : null}
         </div>
 
         <div className="flex items-start gap-3.5">
@@ -106,7 +113,7 @@ export function NextUpBlock({ model, now, onOpen }: NextUpBlockProps) {
                     : 'text-accent-text',
               )}
             >
-              {formatCompactDateTimeLead(event)}
+              {formatCompactDateTimeLead(event, now)}
             </p>
 
             <p className="flex items-center gap-1.5 text-sm leading-5 text-ink-muted">

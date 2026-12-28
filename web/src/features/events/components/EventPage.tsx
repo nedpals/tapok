@@ -29,6 +29,7 @@ import {
   useResolveConflictMutation,
 } from '@/features/reader';
 import type { DiscoverResponse } from '@shared/contracts';
+import { isDemoEventRecord } from '@shared/demo';
 import type { DirectoryManifestV1 } from '@/lib/suggestedFeeds';
 import { useAmbientColor } from '@/lib/ambientColor';
 import {
@@ -98,6 +99,7 @@ export interface EventPageProps {
   eventUrl: string | null;
   from: 'following' | 'saved';
   feedId: string | null;
+  isDemo?: boolean;
   onNavigateBack: () => void;
   onSaved: (savedEventId: string) => void;
   onRemoved: () => void;
@@ -128,6 +130,7 @@ export function EventPage({
   eventUrl,
   from,
   feedId,
+  isDemo = false,
   onNavigateBack,
   onSaved,
   onRemoved,
@@ -419,8 +422,15 @@ export function EventPage({
 
   const showPrimaryActionLink = showActiveAction || showCautiousAction;
 
+  const isEnded = readyDisplayModel.isEnded && !isCancelled && !isPostponed;
+  const showDemoBadge = isDemo || isDemoEventRecord(record);
+  const concludedPrimaryUrl = organizerUrl ?? originalPageUrl;
+  const concludedPrimaryLabel = organizerUrl
+    ? 'Visit organizer'
+    : 'View original page';
+
   const showStickyCtaBar =
-    !isSaved || (showActiveAction && registrationUrl !== null);
+    !isEnded && (!isSaved || (showActiveAction && registrationUrl !== null));
 
   const previewTrust = !isSaved
     ? formatTrustSummary(
@@ -705,19 +715,27 @@ export function EventPage({
               {isCancelled ||
               isPostponed ||
               isRescheduled ||
-              readyDisplayModel.bucket === 'ongoing' ? (
+              readyDisplayModel.bucket === 'ongoing' ||
+              isEnded ||
+              showDemoBadge ? (
                 <div className="flex flex-wrap items-center gap-2">
                   {isCancelled ? (
                     <Badge tone="danger">Cancelled</Badge>
                   ) : isPostponed ? (
                     <Badge tone="warning">Postponed</Badge>
                   ) : isRescheduled ? (
-                    <Badge tone="warning">Rescheduled</Badge>
-                  ) : (
+                    <>
+                      <Badge tone="warning">Rescheduled</Badge>
+                      {isEnded ? <Badge tone="neutral">Ended</Badge> : null}
+                    </>
+                  ) : readyDisplayModel.bucket === 'ongoing' ? (
                     <Badge tone="positive" dot>
                       Happening now
                     </Badge>
-                  )}
+                  ) : isEnded ? (
+                    <Badge tone="neutral">Ended</Badge>
+                  ) : null}
+                  {showDemoBadge ? <Badge tone="mango">Demo</Badge> : null}
                 </div>
               ) : null}
 
@@ -758,7 +776,7 @@ export function EventPage({
               countdown={countdown}
               viewerLocalTime={viewerLocalTime}
               directionsUrl={directionsUrl}
-              dateMuted={dateDisplay.dateStub.muted || isRemoved}
+              dateMuted={dateDisplay.dateStub.muted || isRemoved || isEnded}
               dateStrikethrough={isPostponed || isCancelled || isRemoved}
               physicalVenueUrl={physicalVenueUrl}
               virtualUrl={virtualUrl}
@@ -768,37 +786,91 @@ export function EventPage({
 
             {/* Inline desktop primary CTA + Compact Tactile Utility Row */}
             <section aria-label="Actions" className="space-y-2.5">
-              {isDesktop && showStickyCtaBar ? (
-                <div className="space-y-2 pt-1">
-                  {!isSaved ? (
-                    <EventSaveButton
-                      loading={saving}
-                      onClick={() => void handleSave()}
-                      className="w-full"
-                    />
-                  ) : registrationUrl ? (
-                    <div className="flex items-center gap-2">
-                      <ButtonLink
-                        href={registrationUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        variant="primary"
+              {isEnded ? (
+                <>
+                  {concludedPrimaryUrl ? (
+                    <>
+                      <div className="flex items-center gap-2 pt-1">
+                        <ButtonLink
+                          href={concludedPrimaryUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          variant="primary"
+                          className="min-h-11 min-w-0 flex-1"
+                        >
+                          <span>{concludedPrimaryLabel}</span>
+                          <ExternalLink
+                            className="size-4 shrink-0"
+                            aria-hidden="true"
+                          />
+                        </ButtonLink>
+                        <EventBookmarkToggle
+                          saved={isSaved}
+                          pending={
+                            isSaved ? removeEventMutation.isPending : saving
+                          }
+                          onSave={() => void handleSave()}
+                          onUnsave={() => void handleRemove()}
+                        />
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={handleShare}
+                          className="min-h-11 min-w-0 flex-1"
+                        >
+                          <Share2
+                            className="size-4 shrink-0 text-ink-muted"
+                            aria-hidden="true"
+                          />
+                          <span>Share</span>
+                        </Button>
+                        {originalPageUrl &&
+                        originalPageUrl !== concludedPrimaryUrl ? (
+                          <ButtonLink
+                            href={originalPageUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            variant="secondary"
+                            size="sm"
+                            className="min-h-11 min-w-0 flex-1"
+                          >
+                            <span>Website</span>
+                            <ExternalLink
+                              className="size-4 shrink-0 text-ink-muted"
+                              aria-hidden="true"
+                            />
+                          </ButtonLink>
+                        ) : null}
+                      </div>
+                    </>
+                  ) : (
+                    <div className="flex items-center gap-2 pt-1">
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={handleShare}
                         className="min-h-11 min-w-0 flex-1"
                       >
-                        <span>{actionPolicy.action?.label ?? 'Register'}</span>
-                        <ExternalLink
-                          className="size-4 shrink-0"
+                        <Share2
+                          className="size-4 shrink-0 text-ink-muted"
                           aria-hidden="true"
                         />
-                      </ButtonLink>
+                        <span>Share</span>
+                      </Button>
                       <EventBookmarkToggle
-                        saved
-                        pending={removeEventMutation.isPending}
+                        saved={isSaved}
+                        pending={
+                          isSaved ? removeEventMutation.isPending : saving
+                        }
                         onSave={() => void handleSave()}
                         onUnsave={() => void handleRemove()}
                       />
                     </div>
-                  ) : null}
+                  )}
+
                   {!isSaved && discoveredFeed ? (
                     <label className="flex cursor-pointer items-start gap-2 pt-0.5 text-xs leading-5 text-ink-muted">
                       <input
@@ -812,178 +884,227 @@ export function EventPage({
                       </span>
                     </label>
                   ) : null}
-                </div>
-              ) : null}
-
-              <div className="flex items-center gap-2">
-                {icsExport ? (
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    aria-label="Add to calendar (.ics)"
-                    onClick={handleDownloadIcs}
-                    className="min-h-11 min-w-0 flex-1"
-                  >
-                    <CalendarPlus
-                      className="size-4 shrink-0 text-ink-muted"
-                      aria-hidden="true"
-                    />
-                    <span>Calendar</span>
-                  </Button>
-                ) : null}
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={handleShare}
-                  className="min-h-11 min-w-0 flex-1"
-                >
-                  <Share2
-                    className="size-4 shrink-0 text-ink-muted"
-                    aria-hidden="true"
-                  />
-                  <span>Share</span>
-                </Button>
-                {originalPageUrl ? (
-                  <ButtonLink
-                    href={originalPageUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    variant="secondary"
-                    size="sm"
-                    className="min-h-11 min-w-0 flex-1"
-                  >
-                    <span>Website</span>
-                    <ExternalLink
-                      className="size-4 shrink-0 text-ink-muted"
-                      aria-hidden="true"
-                    />
-                  </ButtonLink>
-                ) : null}
-              </div>
-
-              {!isSaved ? (
-                <>
-                  {!showStickyCtaBar ? (
-                    <EventSaveButton
-                      loading={saving}
-                      onClick={() => void handleSave()}
-                      className="w-full"
-                    />
-                  ) : null}
-
-                  {discoveredFeed && !(isDesktop && showStickyCtaBar) ? (
-                    <label className="flex cursor-pointer items-start gap-2 pt-0.5 text-xs leading-5 text-ink-muted">
-                      <input
-                        type="checkbox"
-                        checked={alsoFollowFeed}
-                        onChange={(e) => setAlsoFollowFeed(e.target.checked)}
-                        className="mt-0.5 size-4 rounded border-line accent-accent"
-                      />
-                      <span>
-                        Also follow {discoveredFeed.title || discoveredFeed.url}
-                      </span>
-                    </label>
-                  ) : null}
-
-                  {showPrimaryActionLink && registrationUrl ? (
-                    <ButtonLink
-                      href={registrationUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      variant="secondary"
-                      className="min-h-11 w-full"
-                    >
-                      <span>
-                        {actionPolicy.action?.label ?? 'View registration'}
-                      </span>
-                      <ExternalLink
-                        className="size-4"
-                        strokeWidth={2}
-                        aria-hidden="true"
-                      />
-                    </ButtonLink>
-                  ) : null}
                 </>
               ) : (
                 <>
-                  {event.registration?.required === false ? (
-                    <p className="text-sm font-medium text-ink">
-                      No registration required.
-                    </p>
+                  {isDesktop && showStickyCtaBar ? (
+                    <div className="space-y-2 pt-1">
+                      {!isSaved ? (
+                        <EventSaveButton
+                          loading={saving}
+                          onClick={() => void handleSave()}
+                          className="w-full"
+                        />
+                      ) : registrationUrl ? (
+                        <div className="flex items-center gap-2">
+                          <ButtonLink
+                            href={registrationUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            variant="primary"
+                            className="min-h-11 min-w-0 flex-1"
+                          >
+                            <span>{actionPolicy.action?.label ?? 'Register'}</span>
+                            <ExternalLink
+                              className="size-4 shrink-0"
+                              aria-hidden="true"
+                            />
+                          </ButtonLink>
+                          <EventBookmarkToggle
+                            saved
+                            pending={removeEventMutation.isPending}
+                            onSave={() => void handleSave()}
+                            onUnsave={() => void handleRemove()}
+                          />
+                        </div>
+                      ) : null}
+                      {!isSaved && discoveredFeed ? (
+                        <label className="flex cursor-pointer items-start gap-2 pt-0.5 text-xs leading-5 text-ink-muted">
+                          <input
+                            type="checkbox"
+                            checked={alsoFollowFeed}
+                            onChange={(e) => setAlsoFollowFeed(e.target.checked)}
+                            className="mt-0.5 size-4 rounded border-line accent-accent"
+                          />
+                          <span>
+                            Also follow {discoveredFeed.title || discoveredFeed.url}
+                          </span>
+                        </label>
+                      ) : null}
+                    </div>
                   ) : null}
 
-                  {event.registration?.status === 'closed' ? (
-                    <p className="text-sm font-medium text-ink-muted">
-                      Registration closed.
-                    </p>
-                  ) : event.registration?.status === 'not_yet_open' ? (
-                    <p className="text-sm font-medium text-ink-muted">
-                      Registration not yet open.
-                    </p>
-                  ) : null}
+                  <div className="flex items-center gap-2">
+                    {icsExport ? (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        aria-label="Add to calendar (.ics)"
+                        onClick={handleDownloadIcs}
+                        className="min-h-11 min-w-0 flex-1"
+                      >
+                        <CalendarPlus
+                          className="size-4 shrink-0 text-ink-muted"
+                          aria-hidden="true"
+                        />
+                        <span>Calendar</span>
+                      </Button>
+                    ) : null}
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={handleShare}
+                      className="min-h-11 min-w-0 flex-1"
+                    >
+                      <Share2
+                        className="size-4 shrink-0 text-ink-muted"
+                        aria-hidden="true"
+                      />
+                      <span>Share</span>
+                    </Button>
+                    {originalPageUrl ? (
+                      <ButtonLink
+                        href={originalPageUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        variant="secondary"
+                        size="sm"
+                        className="min-h-11 min-w-0 flex-1"
+                      >
+                        <span>Website</span>
+                        <ExternalLink
+                          className="size-4 shrink-0 text-ink-muted"
+                          aria-hidden="true"
+                        />
+                      </ButtonLink>
+                    ) : null}
+                  </div>
 
-                  {event.registration?.instructions ? (
-                    <p className="text-xs leading-5 text-ink-muted">
-                      {event.registration.instructions}
-                    </p>
-                  ) : null}
+                  {!isSaved ? (
+                    <>
+                      {!showStickyCtaBar ? (
+                        <EventSaveButton
+                          loading={saving}
+                          onClick={() => void handleSave()}
+                          className="w-full"
+                        />
+                      ) : null}
 
-                  {showCautiousAction ? (
-                    <Notice tone="warning">
-                      {isStale
-                        ? 'This copy may be outdated. Check the organizer page to confirm registration is still open.'
-                        : 'Check the organizer page to confirm current registration availability.'}
-                    </Notice>
-                  ) : null}
+                      {discoveredFeed && !(isDesktop && showStickyCtaBar) ? (
+                        <label className="flex cursor-pointer items-start gap-2 pt-0.5 text-xs leading-5 text-ink-muted">
+                          <input
+                            type="checkbox"
+                            checked={alsoFollowFeed}
+                            onChange={(e) => setAlsoFollowFeed(e.target.checked)}
+                            className="mt-0.5 size-4 rounded border-line accent-accent"
+                          />
+                          <span>
+                            Also follow {discoveredFeed.title || discoveredFeed.url}
+                          </span>
+                        </label>
+                      ) : null}
 
-                  {!isOnline &&
-                  registrationUrl &&
-                  actionPolicy.displayState !== 'suppressed' ? (
-                    <Notice
-                      tone="warning"
-                      actions={
-                        <Button
+                      {showPrimaryActionLink && registrationUrl ? (
+                        <ButtonLink
+                          href={registrationUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
                           variant="secondary"
-                          size="sm"
-                          onClick={() =>
-                            void handleCopyLink(
-                              registrationUrl,
-                              'Registration link',
-                            )
-                          }
+                          className="min-h-11 w-full"
                         >
-                          <Copy
+                          <span>
+                            {actionPolicy.action?.label ?? 'View registration'}
+                          </span>
+                          <ExternalLink
                             className="size-4"
                             strokeWidth={2}
                             aria-hidden="true"
                           />
-                          <span>Copy link</span>
-                        </Button>
-                      }
-                    >
-                      You are offline. Copy the registration link to open once you
-                      reconnect.
-                    </Notice>
-                  ) : null}
+                        </ButtonLink>
+                      ) : null}
+                    </>
+                  ) : (
+                    <>
+                      {event.registration?.required === false ? (
+                        <p className="text-sm font-medium text-ink">
+                          No registration required.
+                        </p>
+                      ) : null}
 
-                  {showCautiousAction && registrationUrl ? (
-                    <ButtonLink
-                      href={registrationUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      variant="secondary"
-                      className="min-h-11 w-full"
-                    >
-                      <span>
-                        {actionPolicy.action?.label ?? 'View registration'}
-                      </span>
-                      <ExternalLink
-                        className="size-4"
-                        strokeWidth={2}
-                        aria-hidden="true"
-                      />
-                    </ButtonLink>
-                  ) : null}
+                      {event.registration?.status === 'closed' ? (
+                        <p className="text-sm font-medium text-ink-muted">
+                          Registration closed.
+                        </p>
+                      ) : event.registration?.status === 'not_yet_open' ? (
+                        <p className="text-sm font-medium text-ink-muted">
+                          Registration not yet open.
+                        </p>
+                      ) : null}
+
+                      {event.registration?.instructions ? (
+                        <p className="text-xs leading-5 text-ink-muted">
+                          {event.registration.instructions}
+                        </p>
+                      ) : null}
+
+                      {showCautiousAction ? (
+                        <Notice tone="warning">
+                          {isStale
+                            ? 'This copy may be outdated. Check the organizer page to confirm registration is still open.'
+                            : 'Check the organizer page to confirm current registration availability.'}
+                        </Notice>
+                      ) : null}
+
+                      {!isOnline &&
+                      registrationUrl &&
+                      actionPolicy.displayState !== 'suppressed' ? (
+                        <Notice
+                          tone="warning"
+                          actions={
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              onClick={() =>
+                                void handleCopyLink(
+                                  registrationUrl,
+                                  'Registration link',
+                                )
+                              }
+                            >
+                              <Copy
+                                className="size-4"
+                                strokeWidth={2}
+                                aria-hidden="true"
+                              />
+                              <span>Copy link</span>
+                            </Button>
+                          }
+                        >
+                          You are offline. Copy the registration link to open once you
+                          reconnect.
+                        </Notice>
+                      ) : null}
+
+                      {showCautiousAction && registrationUrl ? (
+                        <ButtonLink
+                          href={registrationUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          variant="secondary"
+                          className="min-h-11 w-full"
+                        >
+                          <span>
+                            {actionPolicy.action?.label ?? 'View registration'}
+                          </span>
+                          <ExternalLink
+                            className="size-4"
+                            strokeWidth={2}
+                            aria-hidden="true"
+                          />
+                        </ButtonLink>
+                      ) : null}
+                    </>
+                  )}
                 </>
               )}
 

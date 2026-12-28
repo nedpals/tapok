@@ -13,6 +13,7 @@ import {
   type CachedEventPreview,
 } from '@/features/reader';
 import type { DiscoverResponse } from '@shared/contracts';
+import { isDemoEventRecord } from '@shared/demo';
 import type { DirectoryManifestV1 } from '@/lib/suggestedFeeds';
 import { useAmbientColor } from '@/lib/ambientColor';
 import { isSafeHttpUrl } from '@/lib/format';
@@ -64,6 +65,7 @@ export interface EventSheetContentProps {
   eventId?: string | null;
   eventUrl?: string | null;
   feedId?: string | null;
+  isDemo?: boolean;
   /** Optional pre-resolved preview data (used by InspectorSheet without waiting on queries). */
   preloadedPreview?: CachedEventPreview | null;
   /** Optional left-side back control (e.g., "Back" or "Back to feed" inside InspectorSheet). */
@@ -84,6 +86,7 @@ export function EventSheetContent({
   eventId = null,
   eventUrl = null,
   feedId = null,
+  isDemo = false,
   preloadedPreview = null,
   backLabel,
   onBack,
@@ -256,6 +259,8 @@ export function EventSheetContent({
     timing,
   } = viewState.displayModel;
   const { event, sourceBinding } = record;
+  const isEnded = viewState.displayModel.isEnded && !isCancelled && !isPostponed;
+  const showDemoBadge = isDemo || isDemoEventRecord(record);
   const countdown = formatCountdownLabel(event, timing, now);
   const viewerLocalTime = formatViewerLocalTime(event);
   const directionsUrl = buildDirectionsUrl(event.location.physical);
@@ -349,16 +354,19 @@ export function EventSheetContent({
       {/* Title + host + pricing */}
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1 space-y-1.5">
-          <div className="flex flex-wrap items-center gap-2">
-            {pricing !== 'unpublished' ? (
-              <Badge tone={pricing === 'free' ? 'positive' : 'neutral'}>
-                {getPricingLabel(pricing)}
-              </Badge>
-            ) : null}
-            {isSaved ? (
-              <Badge tone="positive">Saved</Badge>
-            ) : null}
-          </div>
+          {isEnded || showDemoBadge || pricing !== 'unpublished' || isSaved ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {isEnded ? (
+                <Badge tone="neutral">Ended</Badge>
+              ) : pricing !== 'unpublished' ? (
+                <Badge tone={pricing === 'free' ? 'positive' : 'neutral'}>
+                  {getPricingLabel(pricing)}
+                </Badge>
+              ) : null}
+              {isSaved ? <Badge tone="positive">Saved</Badge> : null}
+              {showDemoBadge ? <Badge tone="mango">Demo</Badge> : null}
+            </div>
+          ) : null}
           <h2
             className={cn(
               'text-xl font-bold leading-snug tracking-[-0.02em] text-ink',
@@ -394,7 +402,9 @@ export function EventSheetContent({
         directionsUrl={directionsUrl}
         detail="compact"
         dateMuted={
-          dateDisplay.dateStub.muted || viewState.freshness === 'removed_410'
+          dateDisplay.dateStub.muted ||
+          isEnded ||
+          viewState.freshness === 'removed_410'
         }
         dateStrikethrough={
           isPostponed ||
@@ -427,7 +437,7 @@ export function EventSheetContent({
 
       {/* Sticky footer CTA row */}
       <SheetFooter>
-        {variant === 'inspect' && !isSaved ? (
+        {variant === 'inspect' && !isSaved && !isEnded ? (
           <div className="flex items-center gap-2">
             <EventSaveButton
               loading={saveEventMutation.isPending}

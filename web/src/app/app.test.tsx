@@ -2054,7 +2054,7 @@ describe('Tapok UI integration flows', () => {
     });
     expect(heading.closest('article')).toHaveAttribute('lang', 'en-PH');
 
-    // Cover image adapts to its declared 960x540 landscape dimensions, and falls back to the 1:1 placeholder on load error.
+    // Cover image keeps Luma's 1:1 square frame with contain fit for 960x540 banners, and falls back to the 1:1 placeholder on load error.
     const coverImg = screen.getByRole('img', {
       name: 'Davao Build Night geometric poster',
     });
@@ -2064,7 +2064,11 @@ describe('Tapok UI integration flows', () => {
     );
     expect(coverImg.closest('figure')).toHaveAttribute(
       'data-cover-layout',
-      'landscape',
+      'square',
+    );
+    expect(coverImg.closest('figure')).toHaveAttribute(
+      'data-cover-fit',
+      'contain',
     );
     fireEvent.error(coverImg);
     const placeholder = await screen.findByLabelText('Event cover placeholder');
@@ -2116,13 +2120,15 @@ describe('Tapok UI integration flows', () => {
     );
   });
 
-  it('22. cancelled event suppresses clickable Ticket link actions while preserving ticket info', async () => {
+  it('22. cancelled events keep full-color covers and suppress ticket links', async () => {
     const retrieval = createFakeRetrievalAdapter();
     const storage = createMemoryStorageAdapter();
     const cancelledWithTicket = makeEvent({
       id: 'https://davaojs.org/events/cancelled-tickets',
       url: 'https://davaojs.org/events/cancelled-tickets/',
+      title: 'Cancelled ticketed meetup',
       status: 'cancelled',
+      image: { url: 'https://davaojs.org/posters/cancelled-tickets.jpg' },
       tickets: [
         {
           id: 'general',
@@ -2173,6 +2179,17 @@ describe('Tapok UI integration flows', () => {
     expect(
       within(ticketsSection).queryByRole('link', { name: 'Get ticket' }),
     ).not.toBeInTheDocument();
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Discover' }));
+    const nav = await screen.findByRole('navigation', { name: 'Primary navigation' });
+    await user.click(within(nav).getByRole('link', { name: /My Events/i }));
+    const listingTitle = await screen.findByText(cancelledWithTicket.title);
+    expect(listingTitle).toHaveClass('line-through');
+    const cover = listingTitle.closest('button')?.querySelector('img');
+    expect(cover).toHaveAttribute('src', cancelledWithTicket.image?.url);
+    expect(cover).not.toHaveClass('grayscale');
+    expect(cover).not.toHaveClass('opacity-70');
   });
 
   it('23. clicking a #tag on /event navigates to /?tag= and filters Following with dismissible tag pill', async () => {
@@ -2604,7 +2621,7 @@ describe('Tapok UI integration flows', () => {
     ).toBeInTheDocument();
   });
 
-  it('26. /event adapts poster framing for landscape banners and renders a 1:1 placeholder when no photo is present', async () => {
+  it('26. /event keeps 1:1 square framing with contain fit for wide banners and renders a 1:1 placeholder when no photo is present', async () => {
     const retrieval = createFakeRetrievalAdapter();
     const storage = createMemoryStorageAdapter();
     const photoEv = makeEvent({
@@ -2614,8 +2631,8 @@ describe('Tapok UI integration flows', () => {
       image: {
         url: 'https://davaojs.org/posters/banner.svg',
         alt: 'Wide banner poster',
-        width: 960,
-        height: 540,
+        width: 1600,
+        height: 900,
       },
     });
     const noPhotoEv = makeEvent({
@@ -2671,7 +2688,11 @@ describe('Tapok UI integration flows', () => {
     });
     expect(photoImg.closest('figure')).toHaveAttribute(
       'data-cover-layout',
-      'landscape',
+      'square',
+    );
+    expect(photoImg.closest('figure')).toHaveAttribute(
+      'data-cover-fit',
+      'contain',
     );
     // Utility buttons use crisp visible label "Calendar" with accessible label "Add to calendar (.ics)".
     expect(
@@ -3577,6 +3598,10 @@ describe('Tapok UI integration flows', () => {
       title: 'DavaoJS 2025 Year-End Retro',
       starts_at: '2025-12-12T18:30:00+08:00',
       ends_at: '2025-12-12T21:00:00+08:00',
+      image: {
+        url: 'https://davaojs.org/posters/retro-2025.jpg',
+        alt: 'DavaoJS 2025 Retro cover',
+      },
       organizer: { name: 'DavaoJS', url: 'https://davaojs.org' },
     });
 
@@ -3645,20 +3670,32 @@ describe('Tapok UI integration flows', () => {
     const pastSection = (await screen.findByText('DavaoJS 2025 Year-End Retro')).closest(
       'section',
     )!;
-    // Past card displays compact cross-year date + time and Ended badge, with no Save pill when unsaved.
+    // Past cards use full-color covers and keep the Ended badge and compact date.
     expect(
       within(pastSection).getByText(/Dec 12, 2025 · 6:30 PM/),
     ).toBeInTheDocument();
     expect(within(pastSection).getByText('Ended')).toBeInTheDocument();
+    const pastThumb = pastSection.querySelector('img');
+    expect(pastThumb).not.toBeNull();
+    expect(pastThumb).not.toHaveClass('grayscale');
+    expect(pastThumb).not.toHaveClass('opacity-70');
+    const pastTitle = within(pastSection).getByText('DavaoJS 2025 Year-End Retro');
+    expect(pastTitle).toHaveClass('text-ink');
+    expect(pastTitle).not.toHaveClass('line-through');
+    fireEvent.error(pastThumb!);
+    expect(pastSection.querySelector('.tapok-date-ribbon')).toHaveTextContent('DEC');
     expect(
       within(pastSection).queryByRole('button', { name: /Save DavaoJS 2025 Year-End Retro/i }),
     ).not.toBeInTheDocument();
 
     // Open preview sheet and expand to concluded /event page.
     const user = userEvent.setup();
-    await user.click(within(pastSection).getByText('DavaoJS 2025 Year-End Retro'));
+    await user.click(pastTitle);
     const sheet = await screen.findByRole('dialog');
     expect(within(sheet).getByText('Ended')).toBeInTheDocument();
+    const sheetRibbon = sheet.querySelector('.tapok-date-ribbon');
+    expect(sheetRibbon).not.toBeNull();
+    expect(sheetRibbon).not.toHaveClass('line-through');
     await user.click(within(sheet).getByRole('button', { name: /Full details/i }));
 
     expect(
@@ -3668,6 +3705,9 @@ describe('Tapok UI integration flows', () => {
       }),
     ).toBeInTheDocument();
     expect(screen.getByText('Ended')).toBeInTheDocument();
+    const pageRibbon = document.querySelector('article .tapok-date-ribbon');
+    expect(pageRibbon).not.toBeNull();
+    expect(pageRibbon).not.toHaveClass('line-through');
     expect(
       screen.getByRole('link', { name: 'Visit organizer' }),
     ).toHaveAttribute('href', 'https://davaojs.org');

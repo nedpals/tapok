@@ -138,7 +138,6 @@ export function NextUpBlock({
               dateStub={dateDisplay.dateStub}
               muted={struck}
               strikethrough={struck}
-              grayscaleWhenMuted
             />
           </button>
         </div>

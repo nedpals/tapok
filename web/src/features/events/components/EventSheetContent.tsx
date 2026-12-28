@@ -403,7 +403,6 @@ export function EventSheetContent({
         detail="compact"
         dateMuted={
           dateDisplay.dateStub.muted ||
-          isEnded ||
           viewState.freshness === 'removed_410'
         }
         dateStrikethrough={

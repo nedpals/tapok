@@ -1,80 +1,117 @@
 # Tapok
 
-Tapok is a local-first personal event reader for [OpenAjang](https://openajang.nedpals.xyz). The name comes from the Cebuano/Bisaya word *tapok*, meaning "gathering."
+Find tech meetups and community events in Davao without creating an account.
 
-You can open `Discover` to browse upcoming events in Davao right away with no account or setup. From there, you can follow community Atom feeds, paste an OpenAjang event page or `.openajang.json` URL, save events offline in your browser's IndexedDB, share `/event?url=...` links with chat link previews, and check organizer sites for venue changes, postponements, and cancellations.
+Tapok is a local-first event discovery client for [OpenAjang](https://openajang.nedpals.xyz). The name comes from the Cebuano/Bisaya word *tapok*, meaning "gathering."
 
-## How Tapok works with OpenAjang
+Open [tapok.nedpals.xyz](https://tapok.nedpals.xyz) to browse upcoming Davao events right away. You can filter by community, tag, online format, or free admission, follow specific community feeds if you want your own schedule, and save events offline in your browser. When an organizer updates a venue, time, or status on their own site, Tapok checks their source directly so your saved copy stays current. You can also share `/event?url=...` links that render event preview cards in Messenger, WhatsApp, and other chat apps.
 
-An organizer publishes events on their own site as HTML event pages, `.openajang.json` documents, and `events.atom` feeds. Communities that only post on external platforms can be bridged through a third-party OpenAjang converter service such as Lintas, which outputs OpenAjang documents and Atom feeds without requiring scrapers inside Tapok. Tapok is an independent client built on `@openajang/core` (`0.1.0-rc.8`), `@openajang/feeds` (`0.1.0-rc.8`), and `@openajang/resolver` (`0.1.0-rc.8`).
+## For community organizers
 
-Browsers block cross-origin conditional requests (`ETag` and `If-None-Match`) and fail on some redirect patterns. Tapok ships with a stateless Hono/Node proxy backed by `@openajang/resolver/node`. It fetches and validates event documents, aggregates discovery feeds in memory with a short TTL, injects Open Graph and Twitter meta tags on `GET /event?url=...`, and runs without a database.
+You keep your event pages on your own site while making them easy for Davao attendees to find and follow.
 
-## Capabilities and v0.1 scope
+1. Publish native OpenAjang HTML event pages, `.openajang.json` documents, and an Atom feed on your website. If your group currently posts on Meetup, Luma, or GDG, you can bridge those listings through a third-party OpenAjang converter such as Lintas.
+2. Open an issue or pull request to add your feed to the Davao directory. Attendees can find your listings in `All Davao` and follow your feed through `Browse communities`. [Davao directory](./web/public/directory.davao.json)
+3. Add a "Follow in Tapok" link or QR code to your site or event slides using `/?add=`:
 
-Included in v0.1:
+```text
+https://tapok.nedpals.xyz/?add=https%3A%2F%2Fexample.org%2Fevents.atom
+```
 
-- `Discover` (`/`) view with an `All Davao | Following` switcher, quick filters (`This week`, `Free`, `Online`, community filter, and `#tag`), and a two-tab mobile bottom dock (`Discover` | `My Events`) beside the `+` button. Switching to `Following` with no followed feeds opens `Follow communities`, which includes a `Follow all Davao communities` button, directory cards labeled as native or bridged, and an `Add any link` shortcut.
-- Stateless discovery aggregation at `GET /api/discover` with a short-TTL in-memory cache over a configured `DirectoryManifestV1` feed list (`DIRECTORY_URL` or `VITE_DIRECTORY_URL`, falling back to built-in `/demo` feeds locally).
-- Link sharing via `ShareEventSheet` (direct `/event?url=...` link, plain-text chat invite, native device share when available, Facebook/WhatsApp/X share intents, and original page link) paired with escaped server-side Open Graph and Twitter meta tags injected on `GET /event?url=...`.
-- Native and bridged provenance labels: `refineInferredFeedRole` in `server/retrieval.ts` reclassifies a feed as `directory` when its `alternateUrl`, any entry's `eventUrl`, or any resolved `event.url` points to a different origin, `provenanceExtension.ts` parses `openajang:provenance-unstable` disclosures as self-asserted publisher metadata, and `sourceAttribution.ts` displays plain-language attribution on cards, `Browse communities`, and `EventPage`, with full details inside `ProvenanceDisclosure`.
-- Universal URL lookup in `AddLinkSheet` that handles OpenAjang event pages, direct `.openajang.json` documents, and Atom feeds (with entry drill-in and recovery actions when a site has no feed yet).
-- Batch feed-entry hydration on `POST /api/feed` (`resolveEntries` and `knownEntries`) to cut request count when subscribing or refreshing large feeds, plus CORS and `OPTIONS` preflight support on `/api/*` for custom self-hosted proxies.
-- Local storage in IndexedDB for saved events, followed feeds, HTTP validators, provenance records, and revision history, with stale refresh on window focus and mobile `visibilitychange`.
-- Conditional refreshes with `ETag` and `Last-Modified` (`304 Not Modified`, `200 OK`, `404` rediscovery from the retained HTML event page, `410 Gone` removal handling, and retry backoff).
-- Side-by-side source conflict resolution when another origin or changed event ID appears, flagging changed registration or ticket URLs before you switch.
-- Display behavior aligned with OpenAjang's consumer guide: escaped plain text (no HTML or Markdown rendering), date-only and tentative/TBA venue handling, viewer-local time zone conversion, action suppression on cancelled, past, and sold-out events, accurate pricing labels (`0.00` renders as `Free`, mixed tiers do not), OpenAjang `0.1` metadata fields, three separate timestamps (`updated_at`, Tapok check time, and feed entry `updated`), and `410 Gone` kept distinct from `Cancelled`.
-- Continuous Upcoming and Past timelines with `eventId` deduplication (preferring publisher feeds over directories), `80x80` (`1:1`) cover thumbnails or date tiles, `Upcoming | Past` jump controls, infinite-scroll Past archive loading in batches of 20, and dedicated `/subscriptions` and `/settings` pages (theme switcher, Merge/Replace JSON backup, OPML 2.0 export/import, and custom proxy URL).
-- Installable offline-capable PWA with light, dark, and system themes.
+You can also link to individual events with `/event?url=`. Tapok resolves the event on the server and injects Open Graph and Twitter meta tags so Messenger, WhatsApp, and other chat apps display the event title, date, venue, and poster:
 
-Out of scope for v0.1:
+```text
+https://tapok.nedpals.xyz/event?url=https%3A%2F%2Fexample.org%2Fevents%2Fmeetup%2F
+```
 
-- User accounts, cloud sync, central databases, and server-side push notifications.
-- Platform scraping inside Tapok itself (external platform conversion stays in third-party OpenAjang converters).
-- Personalized recommendation feeds and social features.
+## How Tapok works
+
+Organizers publish OpenAjang documents and Atom feeds on their own domains, and communities on Meetup, Luma, or GDG can be bridged through a third-party OpenAjang converter.
+
+Tapok uses a Hono/Node retrieval proxy for publishers that do not allow cross-origin browser requests or conditional request headers. The proxy uses the OpenAjang resolver and feed libraries. The proxy fetches and validates event documents, aggregates configured directory feeds in memory with a short TTL, and injects link-preview metadata on `/event?url=...`. It runs without a central database.
+
+Everything you follow or bookmark stays in your browser's IndexedDB along with HTTP validators and revision history. Saved events work offline and refresh when you come back online. Export a JSON backup of your saved events and feeds, or export your feed subscriptions as OPML 2.0.
+
+### Scope in v0.1
+
+Tapok ships as an installable PWA with light, dark, and system themes. The v0.1 release leaves out:
+
+- User accounts, cloud sync, and central databases
+- Built-in scrapers for external event platforms (third-party OpenAjang converters handle bridging)
+- Recommendation algorithms and server-side push notifications
+
+For the technical deep dive (Reader Engine, seams, `same_as` deduplication, provenance handling, and HTTP proxy endpoints), read [reports/architecture.md](./reports/architecture.md). For the visual system, tokens, and component conventions, read [DESIGN.md](./DESIGN.md).
 
 ## Quick start
 
-Requires Node.js `>=22.18` and `pnpm`.
+Tapok requires Node.js `>=22.18` and `pnpm`.
 
 ```bash
 pnpm install
 ```
 
-Run the server and web dev server in separate terminals:
+Run the server and web client in separate terminals:
 
 ```bash
 pnpm run dev:server
 pnpm run dev:web
 ```
 
-The Vite dev server runs on `http://localhost:5173` and proxies `/api` and `/demo` requests to the Hono server on `http://127.0.0.1:4321`.
+Vite runs on `http://localhost:5173` and proxies `/api` and `/demo` requests to the Hono server on `http://127.0.0.1:4321`.
 
 ### Commands
 
-| Command | Description |
+| Command | What it does |
 | --- | --- |
-| `pnpm run dev:server` | Starts the Hono retrieval proxy and demo publisher on port `4321` with `tsx watch`. |
+| `pnpm run dev:server` | Starts the Hono retrieval proxy and `/demo` publisher on port `4321` with `tsx watch`. |
 | `pnpm run dev:web` | Starts the Vite dev server on port `5173`. |
 | `pnpm run check` | Runs server and web TypeScript checks (`tsc --noEmit`) and the Vitest suite. |
 | `pnpm run build` | Builds the PWA to `dist/web` and compiles the server to `dist/server`. |
 | `pnpm start` | Runs the production Node server from `dist/server/server/index.js`. |
 
-## Environment variables
+## Self-hosting for your own city or community
+
+You can deploy Tapok for any city or group by pointing it at your own `DirectoryManifestV1` JSON file.
+
+### Environment variables
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `PORT` | `4321` | HTTP port for the Node server. |
-| `DIRECTORY_URL` | *(unset, falls back to built-in `/demo` feeds)* | Server-side `DirectoryManifestV1` JSON URL aggregated by `GET /api/discover` (see `web/public/directory.davao.json` and `web/public/directory.davao.example.json`). |
-| `VITE_DIRECTORY_URL` | *(unset, falls back to built-in `/demo` directory)* | Optional static `DirectoryManifestV1` JSON URL used by the client for `Browse communities` and `Follow communities`, cached locally for offline use. |
-| `VITE_SAMPLE_EVENT_URL` | `https://openajang.nedpals.xyz/examples/pycon-davao-2026.openajang.json` | Fallback event URL used if the sample feed cannot be reached on first run. |
-| `VITE_SAMPLE_FEED_URL` | `<current origin>/demo/events.atom` | Atom feed URL used to populate the first-run sample event and built-in demo feed. |
+| `DIRECTORY_URL` | Unset | Runtime URL to a `DirectoryManifestV1` JSON file aggregated by `GET /api/discover`. |
+| `VITE_DIRECTORY_URL` | Unset | Build-time URL to a `DirectoryManifestV1` JSON file embedded into `dist/web` for `Browse communities` and `Follow communities` (cached locally for offline use). |
 
-To use the bundled Davao directory, set `DIRECTORY_URL` to the absolute URL of the deployed `/directory.davao.json` at runtime, and set `VITE_DIRECTORY_URL` to that same URL at build time so Vite embeds it in `dist/web`. Converted entries point at a third-party converter feed URL, for example `https://bridge.example.com/feed/https://luma.com/user/webdavao`.
+At startup, the server uses `DIRECTORY_URL` if set and otherwise looks for `VITE_DIRECTORY_URL` in the runtime environment. The browser uses the build-time value of `VITE_DIRECTORY_URL`. To use the bundled Davao directory, pass the deployed URL of `/directory.davao.json` as both `VITE_DIRECTORY_URL` at build time and `DIRECTORY_URL` at runtime.
 
-## Self-hosting with Docker
+### Community directory manifest
 
-Tapok builds as a single multi-stage `Dockerfile` running on `node:22-alpine` as the non-root `node` user. It compiles the static PWA (`dist/web`) and the Hono server (`dist/server`), installs production dependencies only in the final stage, honors `X-Forwarded-Proto` and `X-Forwarded-Host` behind reverse proxies, and serves the app and API from one origin.
+A directory file follows the `DirectoryManifestV1` schema in [shared/directory.ts](./shared/directory.ts). See [web/public/directory.davao.example.json](./web/public/directory.davao.example.json) for a working template.
+
+Top-level fields:
+
+- `version`: Must be `1`.
+- `title`: Optional display name. Defaults to `"Community Directory"`.
+- `updated_at`: Optional ISO 8601 timestamp for the last manifest update. Defaults to the time the manifest is read.
+- `feeds`: Array of feed entries.
+
+Each entry in `feeds` accepts:
+
+| Field | Required | Notes |
+| --- | --- | --- |
+| `id` | Yes | Unique slug for the feed entry. |
+| `title` | Yes | Community or feed display name. |
+| `description` | No | Short plain-text summary shown in directory cards. |
+| `feedUrl` | Yes | `http` or `https` URL to an OpenAjang Atom feed (native or converter-bridged). |
+| `websiteUrl` | No | Community homepage URL. |
+| `host` | No | Display host. Defaults to the host in `feedUrl`. |
+| `role` | No | One of `publisher` (default), `community`, `directory`, or `converter`. |
+| `sourcePlatform` | No | Upstream platform label for bridged feeds (such as `Meetup`, `Luma`, or `GDG`). |
+| `tags` | No | Array of topic or location tags used for filtering. |
+| `isSample` | No | Boolean (defaults to `false`). Marks sample feeds with a `Demo` badge. |
+
+### Docker
+
+The multi-stage [Dockerfile](./Dockerfile) builds `dist/web` and `dist/server` on `node:22-alpine`, installs production dependencies in the runtime image, and runs as the non-root `node` user. The server honors `X-Forwarded-Proto` and `X-Forwarded-Host` behind reverse proxies and serves both the PWA and `/api/*` from one origin.
 
 ```bash
 docker build \
@@ -87,64 +124,21 @@ docker run --rm -p 4321:4321 \
   tapok
 ```
 
-Check readiness at `GET /api/health`, which returns `{ "ok": true, "service": "tapok" }`.
+Check container readiness at `GET /api/health`, which returns `{ "ok": true, "service": "tapok" }`.
 
-## Built-in demo publisher and deep links
+## Built-in `/demo` publisher and deep links
 
-The server mounts a sample OpenAjang publisher under `/demo` with real `ETag`, `Last-Modified`, and `304 Not Modified` handling:
+For local testing without external network feeds, the server mounts a sample OpenAjang publisher under `/demo` with real `ETag`, `Last-Modified`, and `304 Not Modified` responses:
 
-- `GET /demo/events.atom`: sample community Atom feed (`Davao Open Web Demo Events`) with three events (one timed event with mixed free and paid tickets, one date-only event with a TBA venue, and one cancelled event keeping an old registration URL).
-- `GET /demo/indie-makers.atom`: second sample Atom feed (`Davao Indie Makers Demo`) with two events (one in-person build session and one virtual demo session).
-- `GET /demo/events/:slug/`: HTML event page with `<link rel="alternate">` discovery tags for the JSON document and Atom feed.
-- `GET /demo/events/:slug/event.openajang.json`: OpenAjang `0.1` JSON document for that event.
-- `GET /demo/posters/:slug.svg`: square geometric SVG cover posters (`720x720`) attached to three of the five demo events.
-- `GET /demo/events/:slug`: `301` redirect to the trailing-slash URL.
+- `/demo/events.atom` and `/demo/indie-makers.atom`: Two sample community Atom feeds covering timed events, mixed free and paid tickets, a date-only TBA venue, a cancelled event, and a virtual session.
+- `/demo/events/:slug/`: Sample HTML event pages with `<link rel="alternate">` discovery tags, matching `.openajang.json` documents, and square SVG cover posters.
+- `/event?url=<event-url>`: Opens a single event page and injects server-side Open Graph and Twitter meta tags for chat link previews.
+- `/?add=<feed-or-event-url>`: Opens the add-link sheet for a community feed or event URL, ready for QR codes and website links.
 
-### Shareable event links and deep links
+Without a configured directory, Tapok shows the built-in demo directory. Server-side Discover can also fall back to demos if a configured manifest fails to load and there is no cached result or last good manifest. Demo items carry a `Demo` badge, and you can clear saved demo events and followed demo feeds from your browser.
 
-Share a single event using `/event?url=`:
+## Further reading and license
 
-```text
-https://tapok.example/event?url=https%3A%2F%2Fexample.org%2Fevents%2Fmeetup%2F
-```
-
-When a crawler or browser requests `GET /event?url=...`, `server/app.ts` resolves the event using a short-TTL cache and bounded timeout, then injects escaped Open Graph and Twitter meta tags into the HTML shell for link previews.
-
-Open the add-link drawer for a community feed or event using `/?add=`:
-
-```text
-https://tapok.example/?add=https%3A%2F%2Fexample.org%2Fevents%2Fmeetup%2F
-```
-
-This format works for QR codes and "Follow in Tapok" links on organizer websites.
-
-## Project structure
-
-```text
-├── server/          Stateless Hono retrieval proxy, /api/discover, OG injection, and /demo publisher
-├── shared/          Request/response and DirectoryManifestV1 contracts shared between server and web
-└── web/src/
-    ├── app/         App entry, router, app tests, and TanStack Router routes/ (-shared/ shell)
-    ├── features/    Feature slices (events, feeds, import, reader, settings)
-    ├── lib/         Formatting, directory manifest, and search-param helpers
-    └── ui/          Accessible @base-ui/react primitives styled with Tailwind v4 tokens
-```
-
-### Server (`server/`)
-
-- `server/app.ts`: defines `GET /api/health`, `GET /api/discover`, `POST /api/inspect`, `POST /api/refresh`, `POST /api/feed`, CORS headers, per-IP sliding-window rate limiting (60 `POST` requests per minute by default), static asset serving, and Open Graph meta injection on `GET /event?url=...`.
-- `server/retrieval.ts`: wraps `@openajang/resolver/node` and `@openajang/feeds/node` for SSRF protection, DNS pinning, redirect handling, `resilient` validation mode, Atom feed parsing and hydration, and `refineInferredFeedRole`.
-- `server/discover.ts`: loads and validates `DirectoryManifestV1`, caches aggregated results in memory with stale-while-error fallback, and deduplicates events by canonical ID.
-- `server/ogMeta.ts`: resolves and caches event metadata and injects escaped Open Graph and Twitter meta tags into `index.html`.
-- `server/demo.ts`: serves the built-in `/demo` publisher fixtures.
-- `server/index.ts`: starts the Node HTTP server.
-
-### Feature slices (`web/src/features/`)
-
-- `reader/`: Reader Engine (`store.ts`), domain types (`types.ts`), injected ports (`ports.ts`), TanStack Query options and cache helpers (`queries.ts`), mutation hooks (`mutations.ts`), `ReaderProvider.tsx`, and adapters (`adapters/httpRetrieval.ts`, `adapters/idbStorage.ts`, plus test fakes).
-- `events/`: Source binding checks, conflict detection, and revision diffing (`sourceUpdates.ts`), `openajang:provenance-unstable` parsing (`provenanceExtension.ts`), native vs. bridged attribution (`sourceAttribution.ts`), display models and ICS export (`display.ts`), share formatting (`shareFormatting.ts`), view/scroll state machines, and event components.
-- `feeds/`: Feed entry resolution state (`entryState.ts`), view state (`followingViewState.ts`), `FollowingPage.tsx`, `BrowseFeedsSheet.tsx`, and `SubscriptionsPage.tsx`.
-- `import/`: URL lookup state (`addUrlState.ts`, `urlBarState.ts`), `UrlBar.tsx`, and `AddLinkSheet.tsx`.
-- `settings/`: `SettingsPage.tsx` and backup/OPML notice state (`settingsNoticeState.ts`).
-
-See [DESIGN.md](./DESIGN.md) for the visual system and [LICENSE](./LICENSE) for licensing terms.
+- [reports/architecture.md](./reports/architecture.md): Reader Engine, seams, `same_as` deduplication, provenance handling, and HTTP proxy endpoints.
+- [DESIGN.md](./DESIGN.md): Visual tokens, typography, layout, components, and accessibility guidelines.
+- [LICENSE](./LICENSE): MIT License.

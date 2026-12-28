@@ -134,10 +134,9 @@ function EventListingRow({
     isCancelled ||
     isPostponed ||
     (!isTimeline && isRemoved);
-  const muted = strikethrough || isEnded;
   const agendaBadge = isTimeline ? null : getEventStatusBadge(model);
   const showFreePill =
-    !muted &&
+    !strikethrough &&
     !model.isEnded &&
     model.pricing === 'free' &&
     (isTimeline || agendaBadge === null);
@@ -209,11 +208,7 @@ function EventListingRow({
         <div
           className={cn(
             'line-clamp-2 text-[17px] font-bold leading-[1.24] tracking-[-0.02em]',
-            strikethrough
-              ? 'text-ink-muted line-through'
-              : isEnded
-                ? 'text-ink-muted'
-                : 'text-ink',
+            strikethrough ? 'text-ink-muted line-through' : 'text-ink',
           )}
         >
           {record.event.title}
@@ -245,9 +240,8 @@ function EventListingRow({
         <EventThumbnail
           imageUrl={record.event.image?.url}
           dateStub={dateDisplay.dateStub}
-          muted={muted}
+          muted={strikethrough}
           strikethrough={strikethrough}
-          grayscaleWhenMuted={!isTimeline || isEnded}
         />
       </div>
     </div>

@@ -10,7 +10,6 @@ export interface EventThumbnailProps {
   dateStub: DateStubDisplay;
   muted?: boolean;
   strikethrough?: boolean;
-  grayscaleWhenMuted?: boolean;
   className?: string;
 }
 
@@ -20,7 +19,6 @@ export function EventThumbnail({
   dateStub,
   muted = false,
   strikethrough = muted,
-  grayscaleWhenMuted = false,
   className,
 }: EventThumbnailProps) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
@@ -38,7 +36,6 @@ export function EventThumbnail({
         onError={() => setFailedUrl(coverUrl)}
         className={cn(
           'size-20 aspect-square rounded-xl border border-line object-cover',
-          grayscaleWhenMuted && muted && 'opacity-70 grayscale',
           className,
         )}
       />

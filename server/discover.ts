@@ -12,6 +12,7 @@ import type {
   DirectoryFeedRole,
   DirectoryManifestV1
 } from '../shared/contracts.js';
+import { deduplicateEventCandidates } from '../shared/dedup.js';
 import {
   buildBuiltInDirectoryManifest,
   isSafeHttpUrl,
@@ -114,37 +115,24 @@ async function mapWithConcurrency<T, R>(
 }
 
 function deduplicateEvents(candidates: CandidateEvent[]): DiscoverEventItem[] {
-  const grouped = new Map<string, CandidateEvent[]>();
-  for (const candidate of candidates) {
-    const existing = grouped.get(candidate.eventId);
-    if (existing) {
-      existing.push(candidate);
-    } else {
-      grouped.set(candidate.eventId, [candidate]);
-    }
-  }
+  const groups = deduplicateEventCandidates(
+    candidates.map((candidate) => ({
+      value: candidate,
+      eventId: candidate.eventId,
+      url: candidate.item.resolved.event.url,
+      sameAs: candidate.item.resolved.event.same_as,
+      feedTitle: candidate.item.feedTitle
+    })),
+    { comparePriority: compareCandidates }
+  );
 
-  const resolved: Array<{ item: DiscoverEventItem; sortTime: number }> = [];
-
-  for (const group of grouped.values()) {
-    group.sort(compareCandidates);
-    const winner = group[0];
-    const alsoSet = new Set<string>();
-    for (let i = 1; i < group.length; i += 1) {
-      const otherTitle = group[i].item.feedTitle;
-      if (otherTitle !== winner.item.feedTitle) {
-        alsoSet.add(otherTitle);
-      }
-    }
-    const alsoInFeedTitles = Array.from(alsoSet).sort(compareStrings);
-    resolved.push({
-      item: {
-        ...winner.item,
-        alsoInFeedTitles
-      },
-      sortTime: winner.sortTime
-    });
-  }
+  const resolved = groups.map(({ winner, alsoInFeedTitles }) => ({
+    item: {
+      ...winner.item,
+      alsoInFeedTitles
+    },
+    sortTime: winner.sortTime
+  }));
 
   resolved.sort((a, b) => {
     if (a.sortTime !== b.sortTime) return a.sortTime - b.sortTime;

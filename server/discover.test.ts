@@ -345,6 +345,203 @@ describe('Tapok discovery service', () => {
     ]);
   });
 
+  it('reconciles cross-linked events via same_as preferring native publisher over bridged feed', async () => {
+    const nativeEvent = makeEvent({
+      id: 'urn:webdavao:event:sept-2027',
+      url: 'https://webdavao.org/events/sept-2027/',
+      title: 'WebDavao September Meetup',
+      same_as: ['https://luma.com/event/evt-123']
+    });
+    const bridgedLumaEvent = makeEvent({
+      id: 'urn:lintas:luma:event:evt-123',
+      url: 'https://www.luma.com/event/evt-123/#register',
+      title: 'WebDavao September Meetup'
+    });
+
+    const manifest: DirectoryManifestV1 = {
+      version: 1,
+      title: 'Cross-Link Dir',
+      updated_at: '2027-04-01T00:00:00Z',
+      feeds: [
+        {
+          id: 'luma-feed',
+          title: 'Luma Bridge',
+          description: '',
+          feedUrl: 'https://bridge.example/luma.atom',
+          host: 'bridge.example',
+          tags: [],
+          role: 'converter',
+          sourcePlatform: 'Luma',
+          isSample: false
+        },
+        {
+          id: 'webdavao-native',
+          title: 'WebDavao',
+          description: '',
+          feedUrl: 'https://webdavao.org/events.atom',
+          host: 'webdavao.org',
+          tags: [],
+          role: 'publisher',
+          isSample: false
+        }
+      ]
+    };
+
+    const { transport } = createMockTransport({
+      'https://dir.example/manifest.json': () => ({
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+        text: JSON.stringify(manifest)
+      }),
+      'https://bridge.example/luma.atom': () => ({
+        status: 200,
+        headers: { 'content-type': 'application/atom+xml' },
+        text: makeFeedXml('https://bridge.example/luma.atom', 'Luma Bridge', [
+          {
+            event: bridgedLumaEvent,
+            docUrl: 'https://bridge.example/events/evt-123.json'
+          }
+        ])
+      }),
+      'https://bridge.example/events/evt-123.json': () => ({
+        status: 200,
+        headers: { 'content-type': MEDIA_TYPE },
+        text: JSON.stringify(bridgedLumaEvent)
+      }),
+      'https://webdavao.org/events.atom': () => ({
+        status: 200,
+        headers: { 'content-type': 'application/atom+xml' },
+        text: makeFeedXml('https://webdavao.org/events.atom', 'WebDavao', [
+          {
+            event: nativeEvent,
+            docUrl: 'https://webdavao.org/events/sept-2027.json'
+          }
+        ])
+      }),
+      'https://webdavao.org/events/sept-2027.json': () => ({
+        status: 200,
+        headers: { 'content-type': MEDIA_TYPE },
+        text: JSON.stringify(nativeEvent)
+      })
+    });
+
+    const service = createDiscoverService({
+      retrieval: createRetrievalService({ transport }),
+      origin: 'https://tapok.example',
+      directoryUrl: 'https://dir.example/manifest.json',
+      transport
+    });
+
+    const result = await service.discover();
+    expect(result.events).toHaveLength(1);
+    expect(result.events[0].feedId).toBe('webdavao-native');
+    expect(result.events[0].feedRole).toBe('publisher');
+    expect(result.events[0].eventId).toBe('urn:webdavao:event:sept-2027');
+    expect(result.events[0].alsoInFeedTitles).toEqual(['Luma Bridge']);
+  });
+
+  it('keeps distinct co-hosted Meetup listings separate when they have no same_as link', async () => {
+    const awsUgEvent = makeEvent({
+      id: 'urn:lintas:meetup:event:317822242',
+      url: 'https://www.meetup.com/aws-user-group-davao/events/317822242/',
+      title: 'AWS Community Day Davao',
+      starts_at: '2026-12-19T09:00:00+08:00',
+      ends_at: '2026-12-19T17:00:00+08:00',
+      organizer: { name: 'AWS User Group Davao' }
+    });
+    const awsSbgEvent = makeEvent({
+      id: 'urn:lintas:meetup:event:317822173',
+      url: 'https://www.meetup.com/aws-sbg-up-mindanao/events/317822173/',
+      title: 'AWS Community Day Davao',
+      starts_at: '2026-12-19T09:00:00+08:00',
+      ends_at: '2026-12-19T17:00:00+08:00',
+      organizer: { name: 'AWS SBG UP Mindanao' }
+    });
+
+    const manifest: DirectoryManifestV1 = {
+      version: 1,
+      title: 'Co-hosted Meetup Dir',
+      updated_at: '2026-12-01T00:00:00Z',
+      feeds: [
+        {
+          id: 'aws-ug-davao',
+          title: 'AWS User Group Davao',
+          description: '',
+          feedUrl: 'https://lintas.example/aws-ug.atom',
+          host: 'lintas.example',
+          tags: [],
+          role: 'converter',
+          sourcePlatform: 'Meetup',
+          isSample: false
+        },
+        {
+          id: 'aws-sbg-upmin',
+          title: 'AWS SBG UP Mindanao',
+          description: '',
+          feedUrl: 'https://lintas.example/aws-sbg.atom',
+          host: 'lintas.example',
+          tags: [],
+          role: 'converter',
+          sourcePlatform: 'Meetup',
+          isSample: false
+        }
+      ]
+    };
+
+    const { transport } = createMockTransport({
+      'https://dir.example/manifest.json': () => ({
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+        text: JSON.stringify(manifest)
+      }),
+      'https://lintas.example/aws-ug.atom': () => ({
+        status: 200,
+        headers: { 'content-type': 'application/atom+xml' },
+        text: makeFeedXml('https://lintas.example/aws-ug.atom', 'AWS User Group Davao', [
+          {
+            event: awsUgEvent,
+            docUrl: 'https://lintas.example/events/317822242.json'
+          }
+        ])
+      }),
+      'https://lintas.example/events/317822242.json': () => ({
+        status: 200,
+        headers: { 'content-type': MEDIA_TYPE },
+        text: JSON.stringify(awsUgEvent)
+      }),
+      'https://lintas.example/aws-sbg.atom': () => ({
+        status: 200,
+        headers: { 'content-type': 'application/atom+xml' },
+        text: makeFeedXml('https://lintas.example/aws-sbg.atom', 'AWS SBG UP Mindanao', [
+          {
+            event: awsSbgEvent,
+            docUrl: 'https://lintas.example/events/317822173.json'
+          }
+        ])
+      }),
+      'https://lintas.example/events/317822173.json': () => ({
+        status: 200,
+        headers: { 'content-type': MEDIA_TYPE },
+        text: JSON.stringify(awsSbgEvent)
+      })
+    });
+
+    const service = createDiscoverService({
+      retrieval: createRetrievalService({ transport }),
+      origin: 'https://tapok.example',
+      directoryUrl: 'https://dir.example/manifest.json',
+      transport
+    });
+
+    const result = await service.discover();
+    expect(result.events).toHaveLength(2);
+    expect(result.events.map((e) => e.eventId).sort()).toEqual([
+      'urn:lintas:meetup:event:317822173',
+      'urn:lintas:meetup:event:317822242'
+    ]);
+    expect(result.events.every((e) => e.alsoInFeedTitles.length === 0)).toBe(true);
+  });
+
   it('survives partial upstream feed failures and records per-feed status', async () => {
     const manifest: DirectoryManifestV1 = {
       version: 1,

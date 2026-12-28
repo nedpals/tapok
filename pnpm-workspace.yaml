@@ -1,0 +1,6 @@
+allowBuilds:
+  esbuild: true
+minimumReleaseAgeExclude:
+  - '@openajang/core@0.1.0-rc.8'
+  - '@openajang/resolver@0.1.0-rc.8'
+  - '@openajang/feeds@0.1.0-rc.8'

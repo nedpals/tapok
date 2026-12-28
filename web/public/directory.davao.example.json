@@ -1,0 +1,95 @@
+{
+  "version": 1,
+  "title": "Davao Tech Communities",
+  "updated_at": "2026-12-27T00:00:00Z",
+  "feeds": [
+    {
+      "id": "webdavao",
+      "title": "webDavao",
+      "description": "Web development meetups and workshops.",
+      "feedUrl": "https://webdavao.org/events.atom",
+      "tags": ["Davao", "Web"]
+    },
+    {
+      "id": "webdavao-luma",
+      "title": "webDavao (Luma)",
+      "description": "webDavao meetups and past events on Luma.",
+      "feedUrl": "https://bridge.example.com/feed/https://luma.com/user/webdavao",
+      "role": "converter",
+      "sourcePlatform": "Luma",
+      "tags": ["Davao", "Web"]
+    },
+    {
+      "id": "gdg-davao",
+      "title": "GDG Davao",
+      "description": "GDG talks, study jams, and DevFest.",
+      "feedUrl": "https://bridge.example.com/feed/https://gdg.community.dev/gdg-davao/",
+      "role": "converter",
+      "sourcePlatform": "GDG",
+      "tags": ["Davao", "GDG", "Mobile", "Cloud"]
+    },
+    {
+      "id": "durianpy",
+      "title": "DurianPy",
+      "description": "Meetups of the Davao Python User Group.",
+      "feedUrl": "https://bridge.example.com/feed/https://www.meetup.com/durianpy/",
+      "role": "converter",
+      "sourcePlatform": "Meetup",
+      "tags": ["Davao", "Python", "Data"]
+    },
+    {
+      "id": "aws-user-group-davao",
+      "title": "AWS User Group Davao",
+      "description": "AWS cloud meetups and workshops.",
+      "feedUrl": "https://bridge.example.com/feed/https://www.meetup.com/aws-davao/",
+      "role": "converter",
+      "sourcePlatform": "Meetup",
+      "tags": ["Davao", "AWS", "Cloud"]
+    },
+    {
+      "id": "aws-sbg-up-mindanao",
+      "title": "AWS Student Builder Group at UP Mindanao",
+      "description": "Student-led cloud workshops and community meetups.",
+      "feedUrl": "https://bridge.example.com/feed/https://www.meetup.com/aws-sbg-at-university-of-the-philippines-mindanao-campus/",
+      "role": "converter",
+      "sourcePlatform": "Meetup",
+      "tags": ["Davao", "Cloud", "Students"]
+    },
+    {
+      "id": "dice-davao",
+      "title": "Davao Interschool Computer Enthusiasts",
+      "description": "Student developer meetups, workshops, and startup events.",
+      "feedUrl": "https://bridge.example.com/feed/https://luma.com/user/dice_dvo",
+      "role": "converter",
+      "sourcePlatform": "Luma",
+      "tags": ["Davao", "Students", "Software Development"]
+    },
+    {
+      "id": "ideas-davao",
+      "title": "IDEAS Davao",
+      "description": "Founder forums and startup community events.",
+      "feedUrl": "https://bridge.example.com/feed/https://luma.com/user/ideasdavao",
+      "role": "converter",
+      "sourcePlatform": "Luma",
+      "tags": ["Davao", "Startups"]
+    },
+    {
+      "id": "wordpress-davao",
+      "title": "Davao WordPress Meetup",
+      "description": "WordPress workshops and meetups for the local open source community.",
+      "feedUrl": "https://bridge.example.com/feed/https://www.meetup.com/wordpress-davao-ph/",
+      "role": "converter",
+      "sourcePlatform": "Meetup",
+      "tags": ["Davao", "Web", "WordPress"]
+    },
+    {
+      "id": "ux-davao",
+      "title": "UX Davao",
+      "description": "Design meetups and workshops from UX Davao's Luma profile.",
+      "feedUrl": "https://bridge.example.com/feed/https://luma.com/user/uxdavao",
+      "role": "converter",
+      "sourcePlatform": "Luma",
+      "tags": ["Davao", "Design", "UX"]
+    }
+  ]
+}

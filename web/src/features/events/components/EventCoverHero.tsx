@@ -86,65 +86,44 @@ export function EventCoverHero({
     size === 'sheet'
       ? 'mx-auto max-w-[180px]'
       : 'mx-auto max-w-[280px] md:mx-0 md:max-w-[260px]';
-  const landscapeSizeClass =
-    size === 'sheet'
-      ? 'mx-auto max-w-[360px]'
-      : 'mx-auto max-w-full md:mx-0 md:max-w-[260px]';
 
   if (coverUrl) {
-    if (orientation === 'landscape' || orientation === 'portrait') {
-      const isLandscape = orientation === 'landscape';
-      const aspectStyle =
-        isLandscape && effectiveRatio !== null
-          ? {
-              aspectRatio: String(
-                Number(Math.min(effectiveRatio, 16 / 9).toFixed(4)),
-              ),
-            }
-          : undefined;
-
-      return (
-        <figure
-          data-cover-layout={orientation}
-          style={aspectStyle}
-          className={cn(
-            'relative w-full overflow-hidden rounded-2xl border border-line bg-subtle shadow-[var(--shadow-card)]',
-            isLandscape ? landscapeSizeClass : cn('aspect-[4/5]', frameSizeClass),
-            className,
-          )}
-        >
-          <img
-            src={coverUrl}
-            alt=""
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 size-full scale-110 object-cover opacity-35 blur-xl dark:opacity-25"
-          />
-          <img
-            src={coverUrl}
-            alt={event.image?.alt ?? ''}
-            onLoad={handleImageLoad}
-            onError={() => setFailedUrl(coverUrl)}
-            className="relative z-10 size-full object-contain"
-          />
-        </figure>
-      );
-    }
+    const isContain = orientation !== 'square';
 
     return (
       <figure
         data-cover-layout="square"
+        data-cover-fit={isContain ? 'contain' : 'cover'}
+        data-cover-orientation={orientation}
         className={cn(
-          'aspect-square w-full overflow-hidden rounded-2xl border border-line bg-canvas shadow-[var(--shadow-card)]',
+          'relative aspect-square w-full overflow-hidden rounded-2xl border border-line bg-canvas shadow-[var(--shadow-card)]',
           frameSizeClass,
           className,
         )}
       >
+        {isContain ? (
+          <>
+            <img
+              src={coverUrl}
+              alt=""
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 size-full scale-125 object-cover opacity-50 blur-2xl saturate-125 dark:opacity-40"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 bg-canvas/15 dark:bg-canvas/25"
+            />
+          </>
+        ) : null}
         <img
           src={coverUrl}
           alt={event.image?.alt ?? ''}
           onLoad={handleImageLoad}
           onError={() => setFailedUrl(coverUrl)}
-          className="size-full object-cover"
+          className={cn(
+            'size-full',
+            isContain ? 'relative z-10 object-contain' : 'object-cover',
+          )}
         />
       </figure>
     );

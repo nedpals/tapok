@@ -49,7 +49,6 @@ export function DateTile({
   strikethrough = false,
   className,
 }: DateTileProps) {
-  const showStrike = strikethrough || muted;
   const isNeutral = muted || strikethrough;
   const isCoralRibbon = active && !isNeutral;
   const showWeekday = Boolean(weekday) && (size === 'card' || size === 'lg');
@@ -73,7 +72,7 @@ export function DateTile({
           isCoralRibbon
             ? 'tapok-date-ribbon border-b border-coral-deep/30'
             : 'border-b border-line bg-subtle text-ink-muted',
-          showStrike && 'line-through',
+          strikethrough && 'line-through',
         )}
       >
         {month}
@@ -89,7 +88,7 @@ export function DateTile({
           className={cn(
             'tracking-tight',
             DAY_TEXT_BY_SIZE[size],
-            showStrike && 'line-through',
+            strikethrough && 'line-through',
           )}
         >
           {day}

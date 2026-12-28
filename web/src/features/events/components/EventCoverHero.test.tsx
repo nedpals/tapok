@@ -44,7 +44,7 @@ function setNaturalDimensions(
 }
 
 describe('EventCoverHero', () => {
-  it('renders square framing with object-cover when dimensions are missing or near-square', () => {
+  it('renders 1:1 square framing with object-cover when dimensions are missing or near-square', () => {
     const event = makeEvent({
       image: {
         url: 'https://cdn.example.org/square-poster.jpg',
@@ -59,12 +59,14 @@ describe('EventCoverHero', () => {
     const img = screen.getByRole('img', { name: 'Square meetup poster' });
     const figure = img.closest('figure');
     expect(figure).toHaveAttribute('data-cover-layout', 'square');
+    expect(figure).toHaveAttribute('data-cover-fit', 'cover');
+    expect(figure).toHaveAttribute('data-cover-orientation', 'square');
     expect(figure).toHaveClass('aspect-square');
     expect(img).toHaveClass('object-cover');
     expect(figure?.querySelectorAll('img')).toHaveLength(1);
   });
 
-  it('renders landscape framing with blurred backdrop and object-contain from metadata dimensions', () => {
+  it('keeps 1:1 square framing with blurred backdrop and object-contain for landscape metadata dimensions', () => {
     const event = makeEvent({
       image: {
         url: 'https://cdn.example.org/meetup-banner.jpg',
@@ -78,8 +80,10 @@ describe('EventCoverHero', () => {
 
     const img = screen.getByRole('img', { name: 'Meetup landscape banner' });
     const figure = img.closest('figure')!;
-    expect(figure).toHaveAttribute('data-cover-layout', 'landscape');
-    expect(figure).toHaveClass('max-w-full', 'md:max-w-[260px]');
+    expect(figure).toHaveAttribute('data-cover-layout', 'square');
+    expect(figure).toHaveAttribute('data-cover-fit', 'contain');
+    expect(figure).toHaveAttribute('data-cover-orientation', 'landscape');
+    expect(figure).toHaveClass('aspect-square', 'max-w-[280px]', 'md:max-w-[260px]');
     expect(img).toHaveClass('object-contain');
 
     // Decorative blurred backdrop is hidden from assistive tech so only 1 accessible img exists.
@@ -89,14 +93,17 @@ describe('EventCoverHero', () => {
     expect(allImgs[0]).toHaveAttribute('alt', '');
     expect(screen.getAllByRole('img')).toHaveLength(1);
 
-    // Sheet size allows generous landscape width up to 360px.
+    // Sheet size preserves the 180px square Luma hero frame.
     rerender(<EventCoverHero event={event} size="sheet" />);
-    expect(
-      screen.getByRole('img', { name: 'Meetup landscape banner' }).closest('figure'),
-    ).toHaveClass('max-w-[360px]');
+    const sheetFigure = screen
+      .getByRole('img', { name: 'Meetup landscape banner' })
+      .closest('figure')!;
+    expect(sheetFigure).toHaveAttribute('data-cover-layout', 'square');
+    expect(sheetFigure).toHaveAttribute('data-cover-fit', 'contain');
+    expect(sheetFigure).toHaveClass('aspect-square', 'max-w-[180px]');
   });
 
-  it('adapts to landscape on image load when metadata dimensions are absent and resets when URL changes', () => {
+  it('switches to contain fit on image load when metadata dimensions are absent and resets when URL changes', () => {
     const firstEvent = makeEvent({
       image: {
         url: 'https://cdn.example.org/gdg-banner.jpg',
@@ -113,18 +120,23 @@ describe('EventCoverHero', () => {
       'data-cover-layout',
       'square',
     );
+    expect(initialImg.closest('figure')).toHaveAttribute(
+      'data-cover-fit',
+      'cover',
+    );
 
     setNaturalDimensions(initialImg, 1600, 900);
     fireEvent.load(initialImg);
 
     const landscapeImg = screen.getByRole('img', { name: 'GDG banner' });
-    expect(landscapeImg.closest('figure')).toHaveAttribute(
-      'data-cover-layout',
-      'landscape',
-    );
+    const landscapeFigure = landscapeImg.closest('figure')!;
+    expect(landscapeFigure).toHaveAttribute('data-cover-layout', 'square');
+    expect(landscapeFigure).toHaveAttribute('data-cover-fit', 'contain');
+    expect(landscapeFigure).toHaveAttribute('data-cover-orientation', 'landscape');
     expect(landscapeImg).toHaveClass('object-contain');
+    expect(landscapeFigure.querySelectorAll('img')).toHaveLength(2);
 
-    // Switching to a new cover URL without dimensions resets back to square until loaded.
+    // Switching to a new cover URL without dimensions resets back to square cover fit until loaded.
     const secondEvent = makeEvent({
       image: {
         url: 'https://cdn.example.org/next-event.jpg',
@@ -134,13 +146,15 @@ describe('EventCoverHero', () => {
     rerender(<EventCoverHero event={secondEvent} size="page" />);
 
     const nextImg = screen.getByRole('img', { name: 'Next event poster' });
-    expect(nextImg.closest('figure')).toHaveAttribute(
-      'data-cover-layout',
-      'square',
-    );
+    const nextFigure = nextImg.closest('figure')!;
+    expect(nextFigure).toHaveAttribute('data-cover-layout', 'square');
+    expect(nextFigure).toHaveAttribute('data-cover-fit', 'cover');
+    expect(nextFigure).toHaveAttribute('data-cover-orientation', 'square');
+    expect(nextImg).toHaveClass('object-cover');
+    expect(nextFigure.querySelectorAll('img')).toHaveLength(1);
   });
 
-  it('renders portrait framing with aspect-[4/5], blurred backdrop, and object-contain', () => {
+  it('keeps 1:1 square framing with blurred backdrop and object-contain for portrait flyers', () => {
     const event = makeEvent({
       image: {
         url: 'https://cdn.example.org/tall-flyer.jpg',
@@ -154,8 +168,10 @@ describe('EventCoverHero', () => {
 
     const img = screen.getByRole('img', { name: 'Tall vertical flyer' });
     const figure = img.closest('figure')!;
-    expect(figure).toHaveAttribute('data-cover-layout', 'portrait');
-    expect(figure).toHaveClass('aspect-[4/5]');
+    expect(figure).toHaveAttribute('data-cover-layout', 'square');
+    expect(figure).toHaveAttribute('data-cover-fit', 'contain');
+    expect(figure).toHaveAttribute('data-cover-orientation', 'portrait');
+    expect(figure).toHaveClass('aspect-square');
     expect(img).toHaveClass('object-contain');
     expect(figure.querySelectorAll('img')).toHaveLength(2);
     expect(figure.querySelectorAll('img')[0]).toHaveAttribute(

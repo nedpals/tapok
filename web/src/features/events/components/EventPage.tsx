@@ -776,7 +776,7 @@ export function EventPage({
               countdown={countdown}
               viewerLocalTime={viewerLocalTime}
               directionsUrl={directionsUrl}
-              dateMuted={dateDisplay.dateStub.muted || isRemoved || isEnded}
+              dateMuted={dateDisplay.dateStub.muted || isRemoved}
               dateStrikethrough={isPostponed || isCancelled || isRemoved}
               physicalVenueUrl={physicalVenueUrl}
               virtualUrl={virtualUrl}

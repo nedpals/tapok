@@ -3690,6 +3690,16 @@ describe('Tapok UI integration flows', () => {
 
     // Open preview sheet and expand to concluded /event page.
     const user = userEvent.setup();
+    const scrollTo = vi.spyOn(window, 'scrollTo');
+    await user.click(pastTitle);
+    const firstSheet = await screen.findByRole('dialog');
+    expect(scrollTo).not.toHaveBeenCalled();
+
+    await user.click(within(firstSheet).getByRole('button', { name: 'Close event preview' }));
+    await waitFor(() => expect(history.location.pathname).toBe('/'));
+    expect(scrollTo).not.toHaveBeenCalled();
+    expect(history.location.search).toBe('?view=following');
+
     await user.click(pastTitle);
     const sheet = await screen.findByRole('dialog');
     expect(within(sheet).getByText('Ended')).toBeInTheDocument();

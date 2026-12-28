@@ -98,6 +98,7 @@ function FollowingRouteComponent() {
         onOpenSavedEvent={(eventId) => {
           void navigate({
             to: '/',
+            resetScroll: false,
             search: (prev) => ({
               ...(prev.tag ? { tag: prev.tag } : {}),
               ...(prev.view === 'following' ? { view: 'following' } : {}),
@@ -113,6 +114,7 @@ function FollowingRouteComponent() {
         onOpenPreviewEvent={(url, options) => {
           void navigate({
             to: '/',
+            resetScroll: false,
             search: (prev) => ({
               ...(prev.tag ? { tag: prev.tag } : {}),
               ...(prev.view === 'following' ? { view: 'following' } : {}),
@@ -145,6 +147,7 @@ function FollowingRouteComponent() {
             void navigate({
               to: '/',
               replace: true,
+              resetScroll: false,
               search: buildCleanSearch(),
             });
           }

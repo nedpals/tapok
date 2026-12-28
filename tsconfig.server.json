@@ -15,5 +15,5 @@
     "outDir": "dist/server"
   },
   "include": ["server/**/*.ts", "shared/**/*.ts"],
-  "exclude": ["server/**/*.test.ts"]
+  "exclude": ["server/**/*.test.ts", "shared/**/*.test.ts"]
 }
